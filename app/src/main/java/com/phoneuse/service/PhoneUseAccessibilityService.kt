@@ -58,18 +58,33 @@ class PhoneUseAccessibilityService : AccessibilityService() {
     /** The controller shared by everything in the process; it routes gestures/screenshots through [overlay]. */
     val controller = AccessibilityDeviceController(this)
 
+    override fun onCreate() {
+        super.onCreate()
+        Log.i(TAG, "lifecycle onCreate")
+    }
+
     override fun onServiceConnected() {
         super.onServiceConnected()
-        instance = this
-        _connected.value = true
-        rebuildOverlay()
-        debugReceiver?.let { runCatching { unregisterReceiver(it) } }
-        debugReceiver = null
-        if (BuildConfig.DEBUG) registerDebugReceiver()
-        routineWatcher?.stop()
-        routineWatcher = RoutineDeviceWatcher(this).also { it.start() }
-        refreshIgnoredWindows()
-        connections.incrementAndGet()
+        val startedAt = SystemClock.uptimeMillis()
+        Log.i(TAG, "lifecycle onServiceConnected begin; instance=" + System.identityHashCode(this))
+        try {
+            instance = this
+            _connected.value = true
+            rebuildOverlay()
+            debugReceiver?.let { runCatching { unregisterReceiver(it) } }
+            debugReceiver = null
+            if (BuildConfig.DEBUG) registerDebugReceiver()
+            routineWatcher?.stop()
+            routineWatcher = RoutineDeviceWatcher(this).also { it.start() }
+            refreshIgnoredWindows()
+            connections.incrementAndGet()
+            Log.i(TAG, "lifecycle onServiceConnected complete; connections=" + connections.get())
+        } catch (error: RuntimeException) {
+            Log.e(TAG, "lifecycle onServiceConnected failed", error)
+            throw error
+        } finally {
+            logSlowOperation("onServiceConnected", startedAt)
+        }
     }
 
     /**
@@ -106,6 +121,7 @@ class PhoneUseAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val e = event ?: return
+        val startedAt = SystemClock.uptimeMillis()
         val type = e.eventType
         accessibilityEventCount++
         try {
@@ -117,6 +133,11 @@ class PhoneUseAccessibilityService : AccessibilityService() {
             idleWaiter.onEvent(e.packageName, type, e.windowId, e.className)
         } catch (error: RuntimeException) {
             Log.e(TAG, "accessibility event failed: type=" + type + " package=" + e.packageName, error)
+        } finally {
+            val duration = SystemClock.uptimeMillis() - startedAt
+            if (duration >= SLOW_OPERATION_MS) {
+                Log.w(TAG, "slow onAccessibilityEvent: type=" + type + " durationMs=" + duration + " events=" + accessibilityEventCount)
+            }
         }
     }
 
@@ -125,6 +146,13 @@ class PhoneUseAccessibilityService : AccessibilityService() {
      * system windows (status bar with its clock and speed meter, navigation bar). A large system window (the
      * notification shade pulled down) still counts.
      */
+    /** Always defer requests made by Compose/overlay callbacks until the current UI pass has completed. */
+    fun requestWindowRefresh() {
+        mainHandler.post {
+            if (instance === this) scheduleWindowRefresh()
+        }
+    }
+
     private fun scheduleWindowRefresh() {
         val now = SystemClock.uptimeMillis()
         val waitMs = windowRefreshThrottle.delayUntilAllowed(now)
@@ -153,6 +181,9 @@ class PhoneUseAccessibilityService : AccessibilityService() {
             Log.e(TAG, "window refresh failed (#" + windowRefreshFailureCount + ")", error)
         } finally {
             lastWindowRefreshDurationMs = SystemClock.uptimeMillis() - startedAt
+            if (lastWindowRefreshDurationMs >= SLOW_OPERATION_MS) {
+                Log.w(TAG, "slow window refresh: durationMs=" + lastWindowRefreshDurationMs + " refresh=" + windowRefreshCount)
+            }
             if (windowRefreshCount % 100L == 0L) {
                 Log.i(TAG, "accessibility diagnostics: events=" + accessibilityEventCount +
                     " windowEvents=" + windowEventCount + " refreshes=" + windowRefreshCount +
@@ -195,17 +226,26 @@ class PhoneUseAccessibilityService : AccessibilityService() {
         }
     }
 
-    override fun onInterrupt() = Unit
+    override fun onInterrupt() {
+        Log.w(TAG, "lifecycle onInterrupt; instance=" + System.identityHashCode(this))
+    }
 
     override fun onUnbind(intent: Intent?): Boolean {
+        Log.w(TAG, "lifecycle onUnbind; instance=" + System.identityHashCode(this))
         clear()
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
+        Log.w(TAG, "lifecycle onDestroy; instance=" + System.identityHashCode(this))
         clear()
         scope.cancel()
         super.onDestroy()
+    }
+
+    private fun logSlowOperation(name: String, startedAt: Long) {
+        val duration = SystemClock.uptimeMillis() - startedAt
+        if (duration >= SLOW_OPERATION_MS) Log.w(TAG, "slow " + name + ": durationMs=" + duration)
     }
 
     private fun clear() {
@@ -428,6 +468,7 @@ class PhoneUseAccessibilityService : AccessibilityService() {
         const val ACTION_MODEL = "com.phoneuse.DEBUG_MODEL"
         private const val LOG_CHUNK = 3500
         private const val MIN_WINDOW_REFRESH_INTERVAL_MS = 180L
+        private const val SLOW_OPERATION_MS = 100L
 
         /** A system window under 1/this of the screen is a bar, not a panel the user looks at. */
         private const val SMALL_SYSTEM_WINDOW = 4
