@@ -176,13 +176,45 @@ object AgentPrompt {
      * [webSearch] is on), then (when memory is on) the memory rules. Nothing here changes from message to message
      * (the matching memories go in [memoryNote]), so the prompt cache keeps hitting.
      */
+    /**
+     * Ordinary conversation must not pay the token cost of the phone-agent manual or every tool schema.
+     * Tool mode is enabled only when the user's wording indicates a phone/app/file/account action or memory work.
+     */
+    fun requiresAgentTools(message: String, hasAttachments: Boolean = false): Boolean {
+        if (hasAttachments) return false
+        val value = message.lowercase()
+        val memoryIntent = Regex(
+            """\\b(remember|remind me what|recall|forget|save this|lembr|lembra|lembre|esque|recorda|mem[oó]ria|hist[oó]rico|conversa anterior|past chat|previous conversation)\\b""",
+        ).containsMatchIn(value)
+        if (memoryIntent) return true
+
+        val action = Regex(
+            """\\b(open|launch|enter|go to|tap|click|press|type|send|message|call|install|download|save|delete|remove|move|copy|rename|organize|sort|create|set|change|turn on|turn off|enable|disable|search|look for|check|find|abra|abre|abrir|entre|entra|acesse|acessa|toque|clique|aperte|digite|envie|manda|mande|ligue|chame|instale|baixe|salve|apague|exclua|remova|mova|copie|renomeie|organize|crie|defina|configure|altere|mude|ative|desative|desligue|pesquise|procure|verifique|confira|busque)\\b""",
+        ).containsMatchIn(value)
+        val target = Regex(
+            """\\b(phone|my phone|cellphone|screen|settings|files?|folders?|photos?|camera|alarm|timer|wifi|wi-fi|bluetooth|volume|notification|app|application|instagram|whatsapp|youtube|tiktok|facebook|telegram|gmail|outlook|email|calendar|agenda|drive|github|slack|discord|celular|telefone|tela|configura[cç][oõ]es|arquivos?|pastas?|fotos?|c[aâ]mera|alarme|temporizador|notifica[cç][aã]o|aplicativo|aplicativos|insta|zap)\\b""",
+        ).containsMatchIn(value)
+        return action && target
+    }
+
+    private val CONVERSATION_INSTRUCTIONS = """
+        You are OpenPhoneUse, an everyday AI assistant. This is conversation-only mode: answer questions, explain, write and reason; do not claim to have operated the phone or changed anything.
+        Reply in the language of the user's message. Be accurate, direct and natural. Give the key answer first, then only the details that help. Use Markdown when it improves clarity.
+    """.trimIndent()
+
     fun build(
         personalization: Personalization,
         memoryOn: Boolean,
         autoRemember: Boolean,
         webSearch: Boolean = true,
+        phoneToolsEnabled: Boolean = true,
     ): String = buildString {
         append(personal(personalization)).append("\n\n")
+        if (!phoneToolsEnabled) {
+            append(CONVERSATION_INSTRUCTIONS)
+            if (webSearch) append("\n\nWeb search:\n").append(WEB_SEARCH_HINT)
+            return@buildString
+        }
         append(INSTRUCTIONS)
         // Only when the hosted web search tool is on (settings "웹 검색").
         if (webSearch) append("\n\nWeb search:\n").append(WEB_SEARCH_HINT)
