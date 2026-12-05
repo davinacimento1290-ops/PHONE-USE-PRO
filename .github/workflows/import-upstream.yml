@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   import:
-    if: github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Start complete upstream import' || github.event.head_commit.message == 'Fix complete import checkout'
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
       - name: Initialize SHA-256 destination checkout
