@@ -10,6 +10,8 @@ import android.content.IntentFilter
 import android.graphics.Rect
 import android.view.accessibility.AccessibilityWindowInfo
 import android.os.SystemClock
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import com.phoneuse.BuildConfig
@@ -39,6 +41,15 @@ class PhoneUseAccessibilityService : AccessibilityService() {
     /** Routine device triggers live here: this service stays alive, so its receivers keep arriving. */
     private var routineWatcher: RoutineDeviceWatcher? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val windowRefreshThrottle = WindowRefreshThrottle(MIN_WINDOW_REFRESH_INTERVAL_MS)
+    private var pendingWindowRefresh: Runnable? = null
+    private var accessibilityEventCount = 0L
+    private var windowEventCount = 0L
+    private var windowRefreshCount = 0L
+    private var windowRefreshCoalescedCount = 0L
+    private var windowRefreshFailureCount = 0L
+    private var lastWindowRefreshDurationMs = 0L
 
     /** Created on connect; null while the service is not connected. */
     var overlay: OverlayManager? = null
@@ -96,11 +107,17 @@ class PhoneUseAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val e = event ?: return
         val type = e.eventType
-        if (type == AccessibilityEvent.TYPE_WINDOWS_CHANGED || type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            refreshIgnoredWindows()
+        accessibilityEventCount++
+        try {
+            if (type == AccessibilityEvent.TYPE_WINDOWS_CHANGED || type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+                windowEventCount++
+                scheduleWindowRefresh()
+            }
+            // IdleWaiter must see every event; only the expensive window/overlay refresh is coalesced.
+            idleWaiter.onEvent(e.packageName, type, e.windowId, e.className)
+        } catch (error: RuntimeException) {
+            Log.e(TAG, "accessibility event failed: type=" + type + " package=" + e.packageName, error)
         }
-        // IdleWaiter keeps only the event types that mean the app's screen changed.
-        idleWaiter.onEvent(e.packageName, type, e.windowId, e.className)
     }
 
     /**
@@ -108,33 +125,74 @@ class PhoneUseAccessibilityService : AccessibilityService() {
      * system windows (status bar with its clock and speed meter, navigation bar). A large system window (the
      * notification shade pulled down) still counts.
      */
-    internal fun refreshIgnoredWindows() {
-        val ws = try {
-            windows
-        } catch (_: RuntimeException) {
+    private fun scheduleWindowRefresh() {
+        val now = SystemClock.uptimeMillis()
+        val waitMs = windowRefreshThrottle.delayUntilAllowed(now)
+        if (waitMs == 0L) {
+            runWindowRefresh()
             return
         }
-        val m = resources.displayMetrics
-        val screenArea = m.widthPixels.toLong() * m.heightPixels
-        val r = Rect()
-        val ignored = HashSet<Int>()
-        for (w in ws) {
-            val noise = when (w.type) {
-                AccessibilityWindowInfo.TYPE_INPUT_METHOD,
-                AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY,
-                AccessibilityWindowInfo.TYPE_MAGNIFICATION_OVERLAY,
-                AccessibilityWindowInfo.TYPE_SPLIT_SCREEN_DIVIDER,
-                -> true
-                AccessibilityWindowInfo.TYPE_SYSTEM -> {
-                    w.getBoundsInScreen(r)
-                    r.width().toLong() * r.height() * SMALL_SYSTEM_WINDOW < screenArea
-                }
-                else -> false
-            }
-            if (noise) ignored.add(w.id)
+        windowRefreshCoalescedCount++
+        if (pendingWindowRefresh != null) return
+        val task = Runnable {
+            pendingWindowRefresh = null
+            runWindowRefresh()
         }
-        idleWaiter.ignoredWindows = ignored
-        overlay?.onHandoffWindowsChanged(ws)
+        pendingWindowRefresh = task
+        mainHandler.postDelayed(task, waitMs)
+    }
+
+    private fun runWindowRefresh() {
+        windowRefreshThrottle.markRefreshed(SystemClock.uptimeMillis())
+        windowRefreshCount++
+        val startedAt = SystemClock.uptimeMillis()
+        try {
+            refreshIgnoredWindows()
+        } catch (error: RuntimeException) {
+            windowRefreshFailureCount++
+            Log.e(TAG, "window refresh failed (#" + windowRefreshFailureCount + ")", error)
+        } finally {
+            lastWindowRefreshDurationMs = SystemClock.uptimeMillis() - startedAt
+            if (windowRefreshCount % 100L == 0L) {
+                Log.i(TAG, "accessibility diagnostics: events=" + accessibilityEventCount +
+                    " windowEvents=" + windowEventCount + " refreshes=" + windowRefreshCount +
+                    " coalesced=" + windowRefreshCoalescedCount + " refreshFailures=" +
+                    windowRefreshFailureCount + " lastRefreshMs=" + lastWindowRefreshDurationMs)
+            }
+        }
+    }
+
+    internal fun refreshIgnoredWindows() {
+        val startedAt = SystemClock.uptimeMillis()
+        try {
+            val ws = windows
+            val m = resources.displayMetrics
+            val screenArea = m.widthPixels.toLong() * m.heightPixels
+            val r = Rect()
+            val ignored = HashSet<Int>()
+            for (w in ws) {
+                val noise = when (w.type) {
+                    AccessibilityWindowInfo.TYPE_INPUT_METHOD,
+                    AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY,
+                    AccessibilityWindowInfo.TYPE_MAGNIFICATION_OVERLAY,
+                    AccessibilityWindowInfo.TYPE_SPLIT_SCREEN_DIVIDER,
+                    -> true
+                    AccessibilityWindowInfo.TYPE_SYSTEM -> {
+                        w.getBoundsInScreen(r)
+                        r.width().toLong() * r.height() * SMALL_SYSTEM_WINDOW < screenArea
+                    }
+                    else -> false
+                }
+                if (noise) ignored.add(w.id)
+            }
+            idleWaiter.ignoredWindows = ignored
+            overlay?.onHandoffWindowsChanged(ws)
+        } catch (error: RuntimeException) {
+            windowRefreshFailureCount++
+            Log.e(TAG, "reading or applying accessibility windows failed", error)
+        } finally {
+            lastWindowRefreshDurationMs = SystemClock.uptimeMillis() - startedAt
+        }
     }
 
     override fun onInterrupt() = Unit
@@ -151,6 +209,9 @@ class PhoneUseAccessibilityService : AccessibilityService() {
     }
 
     private fun clear() {
+        pendingWindowRefresh?.let(mainHandler::removeCallbacks)
+        pendingWindowRefresh = null
+        windowRefreshThrottle.reset()
         overlay?.destroy()
         overlay = null
         controller.overlay = null
@@ -366,6 +427,7 @@ class PhoneUseAccessibilityService : AccessibilityService() {
         const val ACTION_ANSWER = "com.phoneuse.DEBUG_ANSWER"
         const val ACTION_MODEL = "com.phoneuse.DEBUG_MODEL"
         private const val LOG_CHUNK = 3500
+        private const val MIN_WINDOW_REFRESH_INTERVAL_MS = 180L
 
         /** A system window under 1/this of the screen is a bar, not a panel the user looks at. */
         private const val SMALL_SYSTEM_WINDOW = 4
