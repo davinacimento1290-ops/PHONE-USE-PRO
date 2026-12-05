@@ -15,11 +15,21 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Start complete upstream import' || github.event.head_commit.message == 'Fix complete import checkout'
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout destination
-        uses: actions/checkout@v4
-        with:
-          ref: main
-          persist-credentials: true
+      - name: Initialize SHA-256 destination checkout
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git init --object-format=sha256 "$GITHUB_WORKSPACE"
+          cd "$GITHUB_WORKSPACE"
+          git remote add origin https://github.com/${GITHUB_REPOSITORY}.git
+          auth="$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)"
+          git config http.https://github.com/.extraheader "AUTHORIZATION: basic $auth"
+          git fetch --no-tags --depth=1 origin refs/heads/main:refs/remotes/origin/main
+          git checkout -B main refs/remotes/origin/main
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
       - name: Copy every tracked project file from upstream
         shell: bash
@@ -28,8 +38,7 @@ jobs:
           tmp="$(mktemp -d)"
           git clone --depth 1 https://github.com/joungminsung/OpenPhoneUse.git "$tmp/upstream"
           rsync -a --delete --exclude='.git/' "$tmp/upstream/" "$GITHUB_WORKSPACE/"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          cd "$GITHUB_WORKSPACE"
           git add --all
           if git diff --cached --quiet; then
             echo "No file differences found."
