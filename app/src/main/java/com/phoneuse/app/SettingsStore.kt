@@ -108,7 +108,7 @@ class SettingsStore internal constructor(
     }
 
     /** [AuthMode.COMPATIBLE]'s server, a base URL ending with a slash; empty until one is saved. */
-    val compatibleBaseUrl: Flow<String> = store.data.map { it[COMPATIBLE_BASE_URL] ?: "" }
+    val compatibleBaseUrl: Flow<String> = store.data.map { it[COMPATIBLE_BASE_URL] ?: CompatibleEndpoints.PHONE_AI_PRO_BASE_URL }
 
     /**
      * Saves [baseUrl] (already [CompatibleEndpoints.parse]d). Another server has other model ids, so the model
