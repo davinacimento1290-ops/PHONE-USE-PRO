@@ -398,12 +398,18 @@ class AgentRunner(
             val message = withContext(Dispatchers.IO) {
                 HistoryBuilder.userItem(text, attachments, withContent = true, loadImage = budget.load(attachmentStore::loadImage))
             }
+            // Ordinary conversation uses a short history budget and does not send phone-agent tool schemas.
+            val phoneToolsEnabled = AgentPrompt.requiresAgentTools(text, attachments.isNotEmpty())
             // A routine run starts only from its saved prompt; earlier runs stay in the chat for display.
             val history = if (!source.usesHistory()) {
                 emptyList()
             } else {
                 withContext(Dispatchers.IO) {
-                    HistoryBuilder.build(chats.messages(firstId).first(), loadImage = budget.load(attachmentStore::loadImage))
+                    HistoryBuilder.build(
+                        chats.messages(firstId).first(),
+                        maxChars = if (phoneToolsEnabled) 24_000 else 6_000,
+                        loadImage = budget.load(attachmentStore::loadImage),
+                    )
                 }
             }
             // A conversation deleted meanwhile (retention, another screen): the run moves to a new one.
@@ -444,21 +450,24 @@ class AgentRunner(
             // Built from settings only (not from where the message came from): a card run's instructions and
             // tools match a typed run's, and remember is refused there instead. Toggling memory, web search
             // or a connector failing still changes them, and costs that message its cache hit.
-            val instructions = AgentPrompt.build(personalization, policy.inject, policy.offerRemember, settings.webSearch.first())
+            val instructions = AgentPrompt.build(
+                personalization, policy.inject, policy.offerRemember, settings.webSearch.first(),
+                phoneToolsEnabled = phoneToolsEnabled,
+            )
             val memoryNote = AgentPrompt.memoryNote(chosen, policy.inject)
             val title = chats.conversations().first().firstOrNull { it.id == id }?.title
             st.runTitle = title
             st.progress = watchProgress(id, title ?: text)
             val queue = SteeringQueue()
             // Tools of connected services; a connector that fails is skipped, never the whole run.
-            val connectorTools = try {
+            val connectorTools = if (phoneToolsEnabled) try {
                 connectors?.forRun()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.w(TAG, "connectors unavailable: ${e.javaClass.simpleName}")
                 null
-            }
+            } else null
             val options = ModelOptions(
                 // Routines use the light model when "루틴은 가벼운 모델로" is on.
                 if (source == Source.ROUTINE) settings.routineModel.first() else settings.model.first(),
@@ -540,7 +549,8 @@ class AgentRunner(
                 instructions = instructions,
                 onTimings = { Log.i(TAG, "timing ${it.format()}") },
                 helperModel = helperModel,
-                appTips = if (policy.appTips) {
+                offerTools = phoneToolsEnabled,
+                appTips = if (phoneToolsEnabled && policy.appTips) {
                     { pkg -> AppTips.note(pkg, tips.top(pkg, text, TIPS_PER_APP)) }
                 } else {
                     null
