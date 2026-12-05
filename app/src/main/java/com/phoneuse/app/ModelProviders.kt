@@ -16,6 +16,7 @@ object ModelProviders {
     /** Fallbacks until the user picks from the provider's own list. */
     const val GROK_DEFAULT = "grok-4"
     const val GEMINI_DEFAULT = "gemini-flash-latest"
+    const val PHONE_AI_PRO_MODEL = "qwen/qwen4-35b-a3b"
 
     const val XAI_BASE_URL = "https://api.x.ai/v1/"
     const val GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
@@ -55,13 +56,15 @@ object ModelProviders {
         AuthMode.CLAUDE -> ClaudeClient.DEFAULT_MODEL
         AuthMode.GROK -> GROK_DEFAULT
         AuthMode.GEMINI -> GEMINI_DEFAULT
-        // PHONE AI PRO routes the default model through OpenRouter Auto; the secret remains on Railway.
-        AuthMode.COMPATIBLE -> "openrouter/auto"
+        // PHONE AI PRO uses the explicitly pinned Qwen model; API credentials remain on Railway.
+        AuthMode.COMPATIBLE -> PHONE_AI_PRO_MODEL
     }
 
     /** [defaultModel], or the newer one of its family the provider's own list showed last (see [ModelUpgrade]). */
     fun defaultModel(prefs: Preferences, mode: AuthMode): String =
-        prefs[autoPref(mode)]?.takeIf { it.isNotBlank() } ?: defaultModel(mode)
+        prefs[autoPref(mode)]?.takeIf {
+            it.isNotBlank() && !(mode == AuthMode.COMPATIBLE && it.equals("openrouter/auto", ignoreCase = true))
+        } ?: defaultModel(mode)
 
     /** The quick model for the helper, routines and side calls; null = the chosen model (no reliable light id). */
     fun lightModel(mode: AuthMode): String? = when (mode) {
@@ -93,8 +96,14 @@ object ModelProviders {
     /** Hosted web search is OpenAI's and Claude's. */
     fun supportsWebSearch(mode: AuthMode): Boolean = mode == AuthMode.CHATGPT || mode == AuthMode.API_KEY || mode == AuthMode.CLAUDE
 
-    fun chosenModel(prefs: Preferences, mode: AuthMode): String =
-        prefs[modelPref(mode)]?.takeIf { it.isNotBlank() } ?: defaultModel(prefs, mode)
+    fun chosenModel(prefs: Preferences, mode: AuthMode): String {
+        val selected = prefs[modelPref(mode)]?.takeIf { it.isNotBlank() }
+        // Replace the legacy PHONE AI PRO Auto choice on existing installs as well as fresh installs.
+        if (mode == AuthMode.COMPATIBLE && selected.equals("openrouter/auto", ignoreCase = true)) {
+            return PHONE_AI_PRO_MODEL
+        }
+        return selected ?: defaultModel(prefs, mode)
+    }
 
     fun routineModel(prefs: Preferences, mode: AuthMode, light: Boolean): String =
         if (light) lightModel(prefs, mode) ?: chosenModel(prefs, mode) else chosenModel(prefs, mode)
