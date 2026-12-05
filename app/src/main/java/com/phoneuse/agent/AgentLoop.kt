@@ -138,6 +138,8 @@ class AgentLoop(
     private val inputBudgetChars: Int = INPUT_BUDGET_CHARS,
     /** Jitter for retry waits (tests pass a seeded one). */
     private val random: kotlin.random.Random = kotlin.random.Random.Default,
+    /** Ordinary chat omits all phone, memory and connector tool schemas from the request. */
+    offerTools: Boolean = true,
 ) {
     private val helper = helperModel?.let { Helper(it, executor) }
 
@@ -145,7 +147,7 @@ class AgentLoop(
      * The tools offered to the main model: delegate whenever there is a helper. It stays listed after the helper
      * fails (it then answers with an error), so the tool list, and with it the prompt cache, never changes mid-run.
      */
-    private val tools = executor.specs.filter { it.name != "delegate" || helper != null }
+    private val tools = if (offerTools) executor.specs.filter { it.name != "delegate" || helper != null } else emptyList()
 
     /**
      * Runs one user [message] on top of the earlier conversation [history]. With [observeFirst] the current
