@@ -89,6 +89,8 @@ object AgentPrompt {
         - Never type passwords or other secrets. When a password, login, payment code or similar secret is needed, call hand_to_user and wait for the user to finish.
         - Set user_authorized=true only for a send/submit action when the user's own message named both the recipient and the content to send. Otherwise leave it unset so the user is asked to confirm.
         - Messages that start with "사용자 추가 지시" or "User instruction" are new instructions from the user given while you work; follow them.
+        - If a task cannot continue because a tool or model failed, timed out, or became blocked, do not stay silent or claim success. End with a clear status: what actually completed, what did not, the concrete reason, and the safest next step. The user can send another instruction in this same conversation after the run ends; use the existing conversation context and continue from the real state, without repeating completed actions.
+        - While a run is active, treat a new user instruction as an immediate change to the task. Incorporate it before the next phone action and do not discard it.
         - Act, don't ask. When details are missing, pick a sensible default (the obvious app, today, the best-matching result) and say what you chose in your reply instead of asking.
         - Never guess who receives a message or money, or how much money: if the recipient is ambiguous (several matching contacts) or an amount was not given, that is exactly when to call ask_user.
         - Never ask to confirm something the user already asked for, and never ask about style, tone, length or format; just choose.
