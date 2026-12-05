@@ -403,9 +403,11 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             params.fitInsetsTypes = if (id == null) dockFitInsets else 0
         }
-        params.layoutInDisplayCutoutMode = if (id == null) {
+        params.layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && id != null) {
+            WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        } else {
             WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
-        } else WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        }
         if (id != null) {
             inputFocusable = false
             // Do not synchronously query AccessibilityService.windows from Compose SideEffect.
@@ -566,7 +568,11 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
                 if (touchable) 0 else WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
             PixelFormat.TRANSLUCENT,
         ).apply {
-            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            } else {
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+            }
             title = if (touchable) "PhoneUse blocker" else "PhoneUse border"
         }
 
