@@ -12,12 +12,13 @@ permissions:
 
 jobs:
   import:
-    if: github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Start complete upstream import'
+    if: github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Start complete upstream import' || github.event.head_commit.message == 'Fix complete import checkout'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout destination
         uses: actions/checkout@v4
         with:
+          ref: main
           persist-credentials: true
 
       - name: Copy every tracked project file from upstream
