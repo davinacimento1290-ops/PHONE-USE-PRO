@@ -3,11 +3,13 @@ package com.phoneuse.ui.settings
 import com.phoneuse.i18n.tr
 import android.app.NotificationManager
 import android.app.role.RoleManager
+import androidx.annotation.RequiresApi
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
 import android.os.PowerManager
 import android.provider.Settings
@@ -70,15 +72,22 @@ object Permissions {
         return rm.isRoleAvailable(RoleManager.ROLE_ASSISTANT) && rm.isRoleHeld(RoleManager.ROLE_ASSISTANT)
     }
 
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun allFilesSettingsIntents(pkg: Uri): List<Intent> = listOf(
+        Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, pkg),
+        Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
+    )
+
     /** Opens the system screen for [key]; the first intent that resolves wins. */
     fun open(context: Context, key: PermissionKey) {
         val pkg = Uri.parse("package:${context.packageName}")
         val candidates = when (key) {
             PermissionKey.ACCESSIBILITY -> listOf(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-            PermissionKey.ALL_FILES -> listOf(
-                Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, pkg),
-                Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
-            )
+            PermissionKey.ALL_FILES -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                allFilesSettingsIntents(pkg)
+            } else {
+                listOf(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg))
+            }
             PermissionKey.NOTIFICATIONS -> listOf(
                 Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
                 Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg),
