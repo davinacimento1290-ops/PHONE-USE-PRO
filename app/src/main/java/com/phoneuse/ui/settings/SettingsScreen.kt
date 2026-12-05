@@ -107,7 +107,7 @@ import okhttp3.OkHttpClient
 
 /** Who the app talks to the model as. */
 data class AccountInfo(
-    val mode: AuthMode = AuthMode.CHATGPT,
+    val mode: AuthMode = AuthMode.COMPATIBLE,
     val chatGptSignedIn: Boolean = false,
     val email: String? = null,
     val hasApiKey: Boolean = false,
@@ -739,9 +739,7 @@ private fun AccountCard(
             scope.launch {
                 // OpenRouter is the ready-to-use default for the OpenAI-compatible provider.
                 if (mode == AuthMode.COMPATIBLE && settings.compatibleBaseUrl.first().isBlank()) {
-                    val openRouterUrl = com.phoneuse.app.CompatibleEndpoints.PRESETS
-                        .first { it.name == "OpenRouter" }.baseUrl
-                    settings.setCompatibleBaseUrl(openRouterUrl)
+                    settings.setCompatibleBaseUrl(com.phoneuse.app.CompatibleEndpoints.PHONE_AI_PRO_BASE_URL)
                 }
                 settings.setAuthMode(mode)
                 onAccountChanged()
@@ -935,17 +933,22 @@ private fun CompatibleServerFields(settings: SettingsStore, account: AccountInfo
         }
     }
     CompatibleField(urlText, { urlText = it; saved = false; urlError = null }, "https://…/v1", secret = false)
-    CompatibleField(
-        keyText, { keyText = it; saved = false },
-        if (preset?.needsKey == false) tr("API key (leave empty for a local server)", "API 키 (로컬 서버는 비워 두세요)") else tr("API key", "API 키"),
-        secret = true,
-    )
+    val usesPhoneAiBackend = urlText.contains("phone-ai-pro-api-production.up.railway.app", ignoreCase = true)
+    if (!usesPhoneAiBackend) {
+        CompatibleField(
+            keyText, { keyText = it; saved = false },
+            if (preset?.needsKey == false) tr("API key (leave empty for a local server)", "API 키 (로컬 서버는 비워 두세요)") else tr("API key", "API 키"),
+            secret = true,
+        )
+    }
     urlError?.let { Text(it, fontSize = 12.5.sp, color = c.danger) }
     PuButton(if (saved) tr("Saved", "저장됨") else tr("Save", "저장"), {
         when (val parsed = com.phoneuse.app.CompatibleEndpoints.parse(urlText)) {
             is com.phoneuse.app.CompatibleEndpoints.Parsed.Ok -> scope.launch {
                 settings.setCompatibleBaseUrl(parsed.baseUrl)
-                settings.setProviderKey(AuthMode.COMPATIBLE, keyText)
+                if (!parsed.baseUrl.contains("phone-ai-pro-api-production.up.railway.app", ignoreCase = true)) {
+                    settings.setProviderKey(AuthMode.COMPATIBLE, keyText)
+                }
                 urlText = parsed.baseUrl
                 saved = true
                 onAccountChanged()
