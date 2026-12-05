@@ -18,7 +18,7 @@ jobs:
       - name: Initialize SHA-256 destination checkout
         shell: bash
         env:
-          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ secrets.IMPORT_TOKEN }}
         run: |
           set -euo pipefail
           git init --object-format=sha256 "$GITHUB_WORKSPACE"
