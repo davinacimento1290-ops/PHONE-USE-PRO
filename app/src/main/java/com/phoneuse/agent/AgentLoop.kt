@@ -15,6 +15,8 @@ import com.phoneuse.model.ModelTurn
 import com.phoneuse.model.WebSearchCall
 import com.phoneuse.screen.CompressedScreen
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
@@ -291,7 +293,7 @@ class AgentLoop(
         // The screen of the last step may still change (see Speculation); the next model call watches it.
         var watch: ScreenWatch? = null
         var overflowRetried = false
-        while (true) {
+        taskLoop@ while (true) {
             addSteering(input)
             if (step >= maxSteps) throw Fail(tr("Step limit exceeded", "단계 한도 초과"))
             step++
@@ -303,7 +305,23 @@ class AgentLoop(
             var turn: ModelTurn
             while (true) {
                 val next = try {
-                    streamTurn(input, watch.takeIf { restarts < Speculation.MAX_RESTARTS })
+                    withTimeout(MODEL_TURN_TIMEOUT_MS) {
+                        streamTurn(input, watch.takeIf { restarts < Speculation.MAX_RESTARTS })
+                    }
+                } catch (e: TimeoutCancellationException) {
+                    // If the user sent a steering instruction while the model was stalled, discard the stuck
+                    // request and continue with that instruction. Otherwise end the run with an actionable reply.
+                    if (steering.pending()) {
+                        addSteering(input)
+                        watch = null
+                        continue@taskLoop
+                    }
+                    throw Fail(
+                        tr(
+                            "The AI stopped responding after waiting 3 minutes. This attempt was stopped safely. Your completed phone actions were not rolled back. Send another instruction or ask me to try again.",
+                            "AI가 3분 동안 응답하지 않아 이번 시도를 안전하게 중단했어요. 이미 완료된 휴대폰 작업은 되돌리지 않았어요. 새 지시를 보내거나 다시 시도해 달라고 해주세요.",
+                        ),
+                    )
                 } catch (e: Overflow) {
                     // Too long for the model after all: cut down to the last couple of steps and try once more.
                     if (overflowRetried || !compact(MIN_KEEP_STEPS)) throw Fail(ModelRetry.message(e.error))
@@ -731,6 +749,9 @@ class AgentLoop(
             val action = calls.firstOrNull { it.name in SINGLE }
             return calls.filter { it.name !in SINGLE || it === action }
         }
+
+        /** A model turn must eventually return instead of leaving the UI in Thinking forever. */
+        const val MODEL_TURN_TIMEOUT_MS = 180_000L
 
         /** Default [inputBudgetChars]. */
         const val INPUT_BUDGET_CHARS = 300_000
