@@ -86,9 +86,20 @@ class AgentLoopTest {
         dev: FakeDeviceController = FakeDeviceController(listOf(snap)),
         helper: ModelClient? = null,
         gate: FakeUserGate = FakeUserGate(),
+        offerTools: Boolean = true,
     ): Rig {
         val steering = SteeringQueue()
-        return Rig(dev, steering, AgentLoop(model, ToolExecutor(dev, gate), steering, maxSteps, helperModel = helper))
+        return Rig(
+            dev, steering,
+            AgentLoop(model, ToolExecutor(dev, gate), steering, maxSteps, helperModel = helper, offerTools = offerTools),
+        )
+    }
+
+    @Test fun ordinaryChatSendsNoPhoneToolSchemas() = runTest {
+        val model = FakeModelClient(listOf(turn(text = "Oi")))
+        val events = rig(model, offerTools = false).loop.run(emptyList(), "oi", observeFirst = false).toList()
+        assertEquals(AgentEvent.Finished("Oi"), events.last())
+        assertTrue(model.toolNames.single().isEmpty())
     }
 
     @Test fun modelCallRestartsWhenScreenChangesWhileItThinks() = runTest {
