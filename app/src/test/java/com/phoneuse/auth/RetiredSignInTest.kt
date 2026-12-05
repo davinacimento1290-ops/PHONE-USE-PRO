@@ -259,7 +259,7 @@ class RetiredSignInTest {
     @Test fun anUnknownPersistedModeNameFallsBackWithoutCrashing() = runBlocking {
         for (name in listOf("CODEX", "CHATGPT_CODEX", "chatgpt", "")) {
             prefs.edit { it[modeKey] = name }
-            assertEquals(AuthMode.CHATGPT, settings.authMode.first())
+            assertEquals(AuthMode.COMPATIBLE, settings.authMode.first())
             assertTrue(settings.model.first().isNotBlank())
             assertTrue(settings.routineModel.first().isNotBlank())
             assertNull(settings.chosenBackend(planAuth))
