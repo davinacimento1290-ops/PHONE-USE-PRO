@@ -1,6 +1,7 @@
 package com.phoneuse.overlay
 
 import android.content.Context
+import androidx.annotation.RequiresApi
 import android.content.Intent
 import android.graphics.PixelFormat
 import android.graphics.Rect
@@ -555,6 +556,11 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         blocker?.let { v -> blockerParams?.let { update(v, it) } }
         border?.let { v -> borderParams?.let { update(v, it) } }
         dock?.let { v -> dockParams?.let { update(v, it) } }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun applyAlwaysCutoutMode(params: WindowManager.LayoutParams) {
+        params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
     }
 
     private fun fullScreenParams(touchable: Boolean): WindowManager.LayoutParams =
