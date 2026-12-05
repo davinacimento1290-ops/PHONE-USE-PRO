@@ -13,7 +13,7 @@ android {
 
     defaultConfig {
         applicationId = "com.au.phoneuse"
-        minSdk = 30
+        minSdk = 29
         targetSdk = 36
         versionCode = 10
         versionName = "0.0.10"
