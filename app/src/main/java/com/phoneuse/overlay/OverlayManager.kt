@@ -5,8 +5,10 @@ import android.content.Intent
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.hardware.display.DisplayManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.util.DisplayMetrics
 import android.util.Log
 import android.view.Gravity
 import android.view.View
@@ -181,7 +183,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         wm.addView(dockView, dp)
         dock = dockView
         dockParams = dp
-        dockFitInsets = dp.fitInsetsTypes
+        dockFitInsets = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) dp.fitInsetsTypes else 0
         dockView.addOnLayoutChangeListener { _, l, t, r, b, oldL, oldT, oldR, oldB ->
             if (r - l != oldR - oldL || b - t != oldB - oldT) positionHandoff()
         }
@@ -398,7 +400,9 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         params.gravity = if (id == null) Gravity.BOTTOM else Gravity.TOP or Gravity.CENTER_HORIZONTAL
         // Handoff positions use display coordinates. Apply the safe insets once, in positionHandoff.
         params.flags = withFlag(params.flags, WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, id != null)
-        params.fitInsetsTypes = if (id == null) dockFitInsets else 0
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            params.fitInsetsTypes = if (id == null) dockFitInsets else 0
+        }
         params.layoutInDisplayCutoutMode = if (id == null) {
             WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
         } else WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
@@ -444,12 +448,37 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         if (handoffId == null) return
         val v = dock ?: return
         val p = dockParams ?: return
-        val metrics = wm.currentWindowMetrics
-        val display = metrics.bounds
-        val insets = metrics.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+        val display: Rect
+        val insetLeft: Int
+        val insetTop: Int
+        val insetRight: Int
+        val insetBottom: Int
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val metrics = wm.currentWindowMetrics
+            display = metrics.bounds
+            val insets = metrics.windowInsets.getInsetsIgnoringVisibility(
+                WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout(),
+            )
+            insetLeft = insets.left
+            insetTop = insets.top
+            insetRight = insets.right
+            insetBottom = insets.bottom
+        } else {
+            // Android 10 (API 29) has no WindowMetrics/Insets.Type APIs.
+            // Use the legacy real display size and the attached overlay's system insets.
+            val metrics = DisplayMetrics()
+            @Suppress("DEPRECATION")
+            wm.defaultDisplay.getRealMetrics(metrics)
+            display = Rect(0, 0, metrics.widthPixels, metrics.heightPixels)
+            val insets = v.rootWindowInsets
+            insetLeft = insets?.systemWindowInsetLeft ?: 0
+            insetTop = insets?.systemWindowInsetTop ?: 0
+            insetRight = insets?.systemWindowInsetRight ?: 0
+            insetBottom = insets?.systemWindowInsetBottom ?: 0
+        }
         val area = Bounds(
-            display.left + insets.left, display.top + insets.top,
-            display.right - insets.right, display.bottom - insets.bottom,
+            display.left + insetLeft, display.top + insetTop,
+            display.right - insetRight, display.bottom - insetBottom,
         )
         val ime = handoffWindows.keyboard
         val density = service.resources.displayMetrics.density
