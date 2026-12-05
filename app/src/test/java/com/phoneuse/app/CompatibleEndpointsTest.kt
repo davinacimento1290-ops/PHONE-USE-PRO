@@ -46,9 +46,13 @@ class CompatibleEndpointsTest {
         assertEquals("localhost:11434", CompatibleEndpoints.displayHost("http://localhost:11434/v1/"))
     }
 
-    @Test fun aCompatibleServerHasNoDefaultModelUntilItListsJustOne() {
+    @Test fun compatibleProviderDefaultsToQwenAndMigratesLegacyAutoSelections() {
         val prefs = mutablePreferencesOf()
-        assertEquals("openrouter/auto", ModelProviders.chosenModel(prefs, AuthMode.COMPATIBLE))
+        assertEquals(ModelProviders.PHONE_AI_PRO_MODEL, ModelProviders.chosenModel(prefs, AuthMode.COMPATIBLE))
+        prefs[ModelProviders.modelPref(AuthMode.COMPATIBLE)] = "openrouter/auto"
+        assertEquals(ModelProviders.PHONE_AI_PRO_MODEL, ModelProviders.chosenModel(prefs, AuthMode.COMPATIBLE))
+        prefs[ModelProviders.autoPref(AuthMode.COMPATIBLE)] = "openrouter/auto"
+        assertEquals(ModelProviders.PHONE_AI_PRO_MODEL, ModelProviders.defaultModel(prefs, AuthMode.COMPATIBLE))
         assertEquals("llama3.2-vision" to null, ModelProviders.upgrades(AuthMode.COMPATIBLE, listOf("llama3.2-vision")))
         assertEquals(null to null, ModelProviders.upgrades(AuthMode.COMPATIBLE, listOf("a/x", "b/y")))
         assertNull(ModelProviders.lightModel(prefs, AuthMode.COMPATIBLE))
