@@ -44,13 +44,18 @@ sealed interface ModelBackend {
         override fun client(options: ModelOptions, http: OkHttpClient): ModelClient =
             ChatCompletionsClient(endpoint, apiKey, options.copy(fast = false, webSearch = false), http)
     }
+    }
 }
 
 /**
  * The provider and sign-in these settings choose, or null when it has nothing configured (signed out, no key).
  * [planAuth] is the caller's one plan sign-in.
  */
-internal suspend fun SettingsStore.chosenBackend(planAuth: ModelAuth): ModelBackend? = when (val mode = authMode.first()) {
+internal suspend fun SettingsStore.chosenBackend(planAuth: ModelAuth): ModelBackend? {
+    // UI may display COMPATIBLE as a safe fallback, but an unknown/retired persisted selection
+    // must not be treated as user consent to start sending requests to that endpoint.
+    if (!hasValidAuthModeSelection()) return null
+    return when (val mode = authMode.first()) {
     AuthMode.CHATGPT -> if (SettingsPlanStore(this).load() != null) ModelBackend.OpenAi(mode, planAuth, lightModel.first()) else null
     AuthMode.API_KEY -> apiKey.first().takeIf { it.isNotBlank() }?.let { ModelBackend.OpenAi(mode, ApiKeyAuth(it), lightModel.first()) }
     AuthMode.CLAUDE -> providerKey(mode).first().takeIf { it.isNotBlank() }?.let { ModelBackend.Claude(it, lightModel.first()) }
