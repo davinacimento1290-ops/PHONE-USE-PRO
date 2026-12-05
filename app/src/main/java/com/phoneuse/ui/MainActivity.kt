@@ -279,7 +279,14 @@ private data class OpenRequest(val id: Long, val reveal: Boolean)
 
 internal suspend fun loadAccount(settings: SettingsStore): AccountInfo {
     val plan = com.phoneuse.auth.SettingsPlanStore(settings).load()
-    val mode = settings.authMode.first()
+    // A retired or corrupt persisted provider selection is displayed as signed out.
+    // Do not let the UI's COMPATIBLE display fallback make an old sign-in look like
+    // an active server account after its credentials have been removed.
+    val mode = if (settings.hasValidAuthModeSelection()) {
+        settings.authMode.first()
+    } else {
+        AuthMode.CHATGPT
+    }
     return AccountInfo(
         mode = mode,
         chatGptSignedIn = plan != null,
