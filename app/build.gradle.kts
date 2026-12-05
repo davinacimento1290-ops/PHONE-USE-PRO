@@ -12,7 +12,7 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.phoneuse"
+        applicationId = "com.au.phoneuse"
         minSdk = 30
         targetSdk = 36
         versionCode = 10
