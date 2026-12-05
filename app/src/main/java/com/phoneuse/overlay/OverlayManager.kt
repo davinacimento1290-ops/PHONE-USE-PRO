@@ -1,12 +1,15 @@
 package com.phoneuse.overlay
 
 import android.content.Context
+import androidx.annotation.RequiresApi
 import android.content.Intent
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.hardware.display.DisplayManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.util.DisplayMetrics
 import android.util.Log
 import android.view.Gravity
 import android.view.View
@@ -181,7 +184,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         wm.addView(dockView, dp)
         dock = dockView
         dockParams = dp
-        dockFitInsets = dp.fitInsetsTypes
+        dockFitInsets = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) dp.fitInsetsTypes else 0
         dockView.addOnLayoutChangeListener { _, l, t, r, b, oldL, oldT, oldR, oldB ->
             if (r - l != oldR - oldL || b - t != oldB - oldT) positionHandoff()
         }
@@ -398,13 +401,19 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         params.gravity = if (id == null) Gravity.BOTTOM else Gravity.TOP or Gravity.CENTER_HORIZONTAL
         // Handoff positions use display coordinates. Apply the safe insets once, in positionHandoff.
         params.flags = withFlag(params.flags, WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, id != null)
-        params.fitInsetsTypes = if (id == null) dockFitInsets else 0
-        params.layoutInDisplayCutoutMode = if (id == null) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            params.fitInsetsTypes = if (id == null) dockFitInsets else 0
+        }
+        params.layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && id != null) {
+            WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        } else {
             WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
-        } else WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        }
         if (id != null) {
             inputFocusable = false
-            service.refreshIgnoredWindows()
+            // Do not synchronously query AccessibilityService.windows from Compose SideEffect.
+            // Defer until this composition/layout pass has returned to the main queue.
+            service.requestWindowRefresh()
             positionHandoff()
         }
         applyState()
@@ -442,12 +451,37 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         if (handoffId == null) return
         val v = dock ?: return
         val p = dockParams ?: return
-        val metrics = wm.currentWindowMetrics
-        val display = metrics.bounds
-        val insets = metrics.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+        val display: Rect
+        val insetLeft: Int
+        val insetTop: Int
+        val insetRight: Int
+        val insetBottom: Int
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val metrics = wm.currentWindowMetrics
+            display = metrics.bounds
+            val insets = metrics.windowInsets.getInsetsIgnoringVisibility(
+                WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout(),
+            )
+            insetLeft = insets.left
+            insetTop = insets.top
+            insetRight = insets.right
+            insetBottom = insets.bottom
+        } else {
+            // Android 10 (API 29) has no WindowMetrics/Insets.Type APIs.
+            // Use the legacy real display size and the attached overlay's system insets.
+            val metrics = DisplayMetrics()
+            @Suppress("DEPRECATION")
+            wm.defaultDisplay.getRealMetrics(metrics)
+            display = Rect(0, 0, metrics.widthPixels, metrics.heightPixels)
+            val insets = v.rootWindowInsets
+            insetLeft = insets?.systemWindowInsetLeft ?: 0
+            insetTop = insets?.systemWindowInsetTop ?: 0
+            insetRight = insets?.systemWindowInsetRight ?: 0
+            insetBottom = insets?.systemWindowInsetBottom ?: 0
+        }
         val area = Bounds(
-            display.left + insets.left, display.top + insets.top,
-            display.right - insets.right, display.bottom - insets.bottom,
+            display.left + insetLeft, display.top + insetTop,
+            display.right - insetRight, display.bottom - insetBottom,
         )
         val ime = handoffWindows.keyboard
         val density = service.resources.displayMetrics.density
@@ -503,10 +537,16 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
     private fun update(v: View, p: WindowManager.LayoutParams) {
         // The "windows changed" event this causes is ours, not the app's (see IdleWaiter.ownWindowsChanged).
         service.idleWaiter.ownWindowsChanged()
+        val startedAt = android.os.SystemClock.uptimeMillis()
         try {
             wm.updateViewLayout(v, p)
         } catch (e: RuntimeException) {
-            Log.w(TAG, "updateViewLayout failed", e)
+            Log.e(TAG, "updateViewLayout failed; view=" + v.javaClass.simpleName + " title=" + p.title, e)
+        } finally {
+            val duration = android.os.SystemClock.uptimeMillis() - startedAt
+            if (duration >= SLOW_WINDOW_UPDATE_MS) {
+                Log.w(TAG, "slow updateViewLayout: durationMs=" + duration + " title=" + p.title)
+            }
         }
     }
 
@@ -516,6 +556,11 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         blocker?.let { v -> blockerParams?.let { update(v, it) } }
         border?.let { v -> borderParams?.let { update(v, it) } }
         dock?.let { v -> dockParams?.let { update(v, it) } }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun applyAlwaysCutoutMode(params: WindowManager.LayoutParams) {
+        params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
     }
 
     private fun fullScreenParams(touchable: Boolean): WindowManager.LayoutParams =
@@ -529,7 +574,11 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
                 if (touchable) 0 else WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
             PixelFormat.TRANSLUCENT,
         ).apply {
-            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            } else {
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+            }
             title = if (touchable) "PhoneUse blocker" else "PhoneUse border"
         }
 
@@ -557,6 +606,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         const val APPLY_DELAY_MS = 32L
         /** The longest a gesture waits for the blocker to stop taking touches (a frame that never comes). */
         const val APPLIED_TIMEOUT_MS = 400L
+        const val SLOW_WINDOW_UPDATE_MS = 100L
         /** How long a touch mark stays on screen. */
         const val TOUCH_MARK_MS = 700L
         const val DOCK_BASE_FLAGS = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
