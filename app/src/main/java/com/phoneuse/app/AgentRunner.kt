@@ -399,7 +399,7 @@ class AgentRunner(
                 HistoryBuilder.userItem(text, attachments, withContent = true, loadImage = budget.load(attachmentStore::loadImage))
             }
             // Ordinary conversation uses a short history budget and does not send phone-agent tool schemas.
-            val phoneToolsEnabled = AgentPrompt.requiresAgentTools(text, attachments.isNotEmpty())
+            val phoneToolsEnabled = source == Source.ROUTINE || AgentPrompt.requiresAgentTools(text, attachments.isNotEmpty())
             // A routine run starts only from its saved prompt; earlier runs stay in the chat for display.
             val history = if (!source.usesHistory()) {
                 emptyList()
