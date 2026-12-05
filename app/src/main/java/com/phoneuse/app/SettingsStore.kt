@@ -248,8 +248,12 @@ class SettingsStore internal constructor(
      * are removed without being opened: a value this install can't decrypt goes too, and nothing can reach a log.
      */
     suspend fun dropRetiredSecrets() {
-        if (RETIRED_SECRETS.none { it in store.data.first() }) return
-        store.edit { prefs -> RETIRED_SECRETS.forEach { prefs.remove(it) } }
+        store.edit { prefs ->
+            RETIRED_SECRETS.forEach { prefs.remove(it) }
+            if (prefs[AUTH_MODE] == AuthMode.CHATGPT.name) {
+                prefs[AUTH_MODE] = AuthMode.COMPATIBLE.name
+            }
+        }
     }
 
     /** Deletes the stored values of settings the app no longer has. */
@@ -299,7 +303,7 @@ class SettingsStore internal constructor(
     val lightModel: Flow<String?> = store.data.map { ModelProviders.lightModel(it, modeOf(it)) }
 
     private fun modeOf(prefs: Preferences): AuthMode =
-        prefs[AUTH_MODE]?.let { s -> AuthMode.entries.firstOrNull { it.name == s } } ?: AuthMode.CHATGPT
+        prefs[AUTH_MODE]?.let { s -> AuthMode.entries.firstOrNull { it.name == s } } ?: AuthMode.COMPATIBLE
 
     suspend fun setFastMode(v: Boolean) {
         store.edit { it[FAST_MODE] = v }
