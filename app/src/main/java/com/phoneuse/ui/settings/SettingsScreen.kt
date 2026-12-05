@@ -737,6 +737,12 @@ private fun AccountCard(
     ) {
         val choose: (AuthMode) -> Unit = { mode ->
             scope.launch {
+                // OpenRouter is the ready-to-use default for the OpenAI-compatible provider.
+                if (mode == AuthMode.COMPATIBLE && settings.compatibleBaseUrl.first().isBlank()) {
+                    val openRouterUrl = com.phoneuse.app.CompatibleEndpoints.PRESETS
+                        .first { it.name == "OpenRouter" }.baseUrl
+                    settings.setCompatibleBaseUrl(openRouterUrl)
+                }
                 settings.setAuthMode(mode)
                 onAccountChanged()
             }
@@ -749,7 +755,7 @@ private fun AccountCard(
         )
         Segmented(
             listOf(AuthMode.CLAUDE, AuthMode.GROK, AuthMode.GEMINI).map { it to ModelProviders.label(it) } +
-                (AuthMode.COMPATIBLE to tr("Other", "기타")),
+                (AuthMode.COMPATIBLE to tr("OpenRouter / Other", "OpenRouter / 기타")),
             account.mode,
             choose,
         )
