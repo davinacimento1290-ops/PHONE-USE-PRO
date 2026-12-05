@@ -71,6 +71,24 @@ class AgentPromptTest {
         assertTrue(plain.contains(AgentPrompt.INSTRUCTIONS))
     }
 
+    @Test fun ordinaryChatUsesCompactPromptAndSkipsPhoneTools() {
+        assertFalse(AgentPrompt.requiresAgentTools("oi"))
+        assertFalse(AgentPrompt.requiresAgentTools("pesquise sobre a previsão do tempo"))
+        assertTrue(AgentPrompt.requiresAgentTools("abre o Instagram e pesquisa vini jr"))
+        assertTrue(AgentPrompt.requiresAgentTools("lembra do meu aniversário"))
+
+        val compact = AgentPrompt.build(
+            Personalization(),
+            memoryOn = false,
+            autoRemember = false,
+            webSearch = true,
+            phoneToolsEnabled = false,
+        )
+        assertTrue(compact.length < 2_000)
+        assertFalse(AgentPrompt.INSTRUCTIONS in compact)
+        assertTrue(AgentPrompt.WEB_SEARCH_HINT in compact)
+    }
+
     @Test fun harnessFavorsFinishedAndCheckedWorkOverSpeed() {
         val i = AgentPrompt.INSTRUCTIONS
         // The task is done for real: verified end state, no handing the last tap to the user, no early give-up.
