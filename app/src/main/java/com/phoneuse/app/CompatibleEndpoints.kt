@@ -11,7 +11,10 @@ object CompatibleEndpoints {
     /** A known server: [baseUrl] ends with a slash; [needsKey] false for local servers that take none. */
     data class Preset(val name: String, val baseUrl: String, val needsKey: Boolean = true)
 
+    const val PHONE_AI_PRO_BASE_URL = "https://phone-ai-pro-api-production.up.railway.app/v1/"
+
     val PRESETS = listOf(
+        Preset("PHONE AI PRO", PHONE_AI_PRO_BASE_URL, needsKey = false),
         Preset("OpenRouter", "https://openrouter.ai/api/v1/"),
         Preset("Groq", "https://api.groq.com/openai/v1/"),
         Preset("Mistral", "https://api.mistral.ai/v1/"),
@@ -41,6 +44,9 @@ object CompatibleEndpoints {
         val url = text.toHttpUrlOrNull() ?: return Parsed.Invalid
         if (url.scheme == "http" && url.host.lowercase() !in CLEARTEXT_HOSTS) return Parsed.NeedsHttps
         val segments = url.pathSegments.filter { it.isNotEmpty() }.toMutableList()
+        if (url.host.equals("phone-ai-pro-api-production.up.railway.app", ignoreCase = true) && segments.isEmpty()) {
+            segments += "v1"
+        }
         when {
             segments.takeLast(2) == listOf("chat", "completions") -> repeat(2) { segments.removeAt(segments.lastIndex) }
             segments.lastOrNull() == "models" -> segments.removeAt(segments.lastIndex)
