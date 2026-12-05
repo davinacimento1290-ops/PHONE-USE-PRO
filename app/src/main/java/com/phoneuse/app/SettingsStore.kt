@@ -255,7 +255,7 @@ class SettingsStore internal constructor(
             if (prefs[AUTH_MODE] == AuthMode.CHATGPT.name &&
                 prefs[secretKey(KEY_PLAN_TOKENS)] == null
             ) {
-                prefs[AUTH_MODE] = ""
+                prefs[AUTH_MODE] = RETIRED_SIGN_IN_MODE
             }
         }
     }
@@ -467,6 +467,7 @@ class SettingsStore internal constructor(
         private val NOTIF_ASKED = booleanPreferencesKey("notifications_asked")
         private val PLAN_WELCOME = booleanPreferencesKey("plan_welcome_shown")
         private val PLAN_PAUSED_UNTIL = longPreferencesKey("plan_paused_until")
+        private const val RETIRED_SIGN_IN_MODE = "RETIRED_SIGN_IN"
         private val AUTH_MODE = stringPreferencesKey("auth_mode")
         private val COMPATIBLE_BASE_URL = stringPreferencesKey("compatible_base_url")
         private val FAST_MODE = booleanPreferencesKey("fast_mode")
