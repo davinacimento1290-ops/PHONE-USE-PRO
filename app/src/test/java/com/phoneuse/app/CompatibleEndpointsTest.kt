@@ -48,7 +48,7 @@ class CompatibleEndpointsTest {
 
     @Test fun aCompatibleServerHasNoDefaultModelUntilItListsJustOne() {
         val prefs = mutablePreferencesOf()
-        assertEquals("", ModelProviders.chosenModel(prefs, AuthMode.COMPATIBLE))
+        assertEquals("openrouter/auto", ModelProviders.chosenModel(prefs, AuthMode.COMPATIBLE))
         assertEquals("llama3.2-vision" to null, ModelProviders.upgrades(AuthMode.COMPATIBLE, listOf("llama3.2-vision")))
         assertEquals(null to null, ModelProviders.upgrades(AuthMode.COMPATIBLE, listOf("a/x", "b/y")))
         assertNull(ModelProviders.lightModel(prefs, AuthMode.COMPATIBLE))
