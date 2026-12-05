@@ -89,7 +89,7 @@ class RetiredSignInTest {
         settings.dropRetiredSecrets()
 
         assertNull(prefs.data.first()[oldKey])
-        assertEquals(AuthMode.CHATGPT, settings.authMode.first())
+        assertEquals(AuthMode.COMPATIBLE, settings.authMode.first())
         assertNull(settings.chosenBackend(planAuth))
         val account = loadAccount(settings)
         assertFalse(account.chatGptSignedIn)
