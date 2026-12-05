@@ -404,7 +404,9 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         } else WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
         if (id != null) {
             inputFocusable = false
-            service.refreshIgnoredWindows()
+            // Do not synchronously query AccessibilityService.windows from Compose SideEffect.
+            // Defer until this composition/layout pass has returned to the main queue.
+            service.requestWindowRefresh()
             positionHandoff()
         }
         applyState()
@@ -503,10 +505,16 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
     private fun update(v: View, p: WindowManager.LayoutParams) {
         // The "windows changed" event this causes is ours, not the app's (see IdleWaiter.ownWindowsChanged).
         service.idleWaiter.ownWindowsChanged()
+        val startedAt = android.os.SystemClock.uptimeMillis()
         try {
             wm.updateViewLayout(v, p)
         } catch (e: RuntimeException) {
-            Log.w(TAG, "updateViewLayout failed", e)
+            Log.e(TAG, "updateViewLayout failed; view=" + v.javaClass.simpleName + " title=" + p.title, e)
+        } finally {
+            val duration = android.os.SystemClock.uptimeMillis() - startedAt
+            if (duration >= SLOW_WINDOW_UPDATE_MS) {
+                Log.w(TAG, "slow updateViewLayout: durationMs=" + duration + " title=" + p.title)
+            }
         }
     }
 
@@ -557,6 +565,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         const val APPLY_DELAY_MS = 32L
         /** The longest a gesture waits for the blocker to stop taking touches (a frame that never comes). */
         const val APPLIED_TIMEOUT_MS = 400L
+        const val SLOW_WINDOW_UPDATE_MS = 100L
         /** How long a touch mark stays on screen. */
         const val TOUCH_MARK_MS = 700L
         const val DOCK_BASE_FLAGS = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
