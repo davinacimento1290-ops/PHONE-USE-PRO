@@ -250,10 +250,20 @@ class SettingsStore internal constructor(
     suspend fun dropRetiredSecrets() {
         store.edit { prefs ->
             RETIRED_SECRETS.forEach { prefs.remove(it) }
-            if (prefs[AUTH_MODE] == AuthMode.CHATGPT.name) {
-                prefs[AUTH_MODE] = AuthMode.COMPATIBLE.name
+            // Keep a real plan sign-in selected. If only the retired sign-in existed, mark the
+            // provider selection as requiring user action instead of silently activating a server.
+            if (prefs[AUTH_MODE] == AuthMode.CHATGPT.name &&
+                prefs[secretKey(KEY_PLAN_TOKENS)] == null
+            ) {
+                prefs[AUTH_MODE] = ""
             }
         }
+    }
+
+    /** False for corrupt/unknown persisted selections; an absent value is a fresh install default. */
+    internal suspend fun hasValidAuthModeSelection(): Boolean {
+        val stored = store.data.first()[AUTH_MODE] ?: return true
+        return AuthMode.entries.any { it.name == stored }
     }
 
     /** Deletes the stored values of settings the app no longer has. */
