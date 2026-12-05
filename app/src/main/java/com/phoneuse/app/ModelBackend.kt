@@ -44,7 +44,6 @@ sealed interface ModelBackend {
         override fun client(options: ModelOptions, http: OkHttpClient): ModelClient =
             ChatCompletionsClient(endpoint, apiKey, options.copy(fast = false, webSearch = false), http)
     }
-    }
 }
 
 /**
@@ -56,14 +55,15 @@ internal suspend fun SettingsStore.chosenBackend(planAuth: ModelAuth): ModelBack
     // must not be treated as user consent to start sending requests to that endpoint.
     if (!hasValidAuthModeSelection()) return null
     return when (val mode = authMode.first()) {
-    AuthMode.CHATGPT -> if (SettingsPlanStore(this).load() != null) ModelBackend.OpenAi(mode, planAuth, lightModel.first()) else null
-    AuthMode.API_KEY -> apiKey.first().takeIf { it.isNotBlank() }?.let { ModelBackend.OpenAi(mode, ApiKeyAuth(it), lightModel.first()) }
-    AuthMode.CLAUDE -> providerKey(mode).first().takeIf { it.isNotBlank() }?.let { ModelBackend.Claude(it, lightModel.first()) }
-    AuthMode.GROK, AuthMode.GEMINI -> providerKey(mode).first().takeIf { it.isNotBlank() }?.let { key ->
-        ModelBackend.Chat(mode, ModelProviders.endpoint(mode)!!, key)
-    }
-    // A local server may take no key; a server and a model are what it needs.
-    AuthMode.COMPATIBLE -> compatibleBaseUrl.first().takeIf { it.isNotBlank() && model.first().isNotBlank() }?.let { base ->
-        ModelBackend.Chat(mode, ModelProviders.compatibleEndpoint(base), providerKey(mode).first())
+        AuthMode.CHATGPT -> if (SettingsPlanStore(this).load() != null) ModelBackend.OpenAi(mode, planAuth, lightModel.first()) else null
+        AuthMode.API_KEY -> apiKey.first().takeIf { it.isNotBlank() }?.let { ModelBackend.OpenAi(mode, ApiKeyAuth(it), lightModel.first()) }
+        AuthMode.CLAUDE -> providerKey(mode).first().takeIf { it.isNotBlank() }?.let { ModelBackend.Claude(it, lightModel.first()) }
+        AuthMode.GROK, AuthMode.GEMINI -> providerKey(mode).first().takeIf { it.isNotBlank() }?.let { key ->
+            ModelBackend.Chat(mode, ModelProviders.endpoint(mode)!!, key)
+        }
+        // A local server may take no key; a server and a model are what it needs.
+        AuthMode.COMPATIBLE -> compatibleBaseUrl.first().takeIf { it.isNotBlank() && model.first().isNotBlank() }?.let { base ->
+            ModelBackend.Chat(mode, ModelProviders.compatibleEndpoint(base), providerKey(mode).first())
+        }
     }
 }
