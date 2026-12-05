@@ -55,8 +55,8 @@ object ModelProviders {
         AuthMode.CLAUDE -> ClaudeClient.DEFAULT_MODEL
         AuthMode.GROK -> GROK_DEFAULT
         AuthMode.GEMINI -> GEMINI_DEFAULT
-        // No id fits every server: the one model a server lists, or the one the user picks (see [upgrades]).
-        AuthMode.COMPATIBLE -> ""
+        // PHONE AI PRO routes the default model through OpenRouter Auto; the secret remains on Railway.
+        AuthMode.COMPATIBLE -> "openrouter/auto"
     }
 
     /** [defaultModel], or the newer one of its family the provider's own list showed last (see [ModelUpgrade]). */
