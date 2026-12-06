@@ -619,7 +619,7 @@ private suspend fun loadSuggestions(): AssistSuggestions {
                     @Suppress("DEPRECATION")
                     val metrics = DisplayMetrics().also {
                         @Suppress("DEPRECATION")
-                        service.windowManager.defaultDisplay.getRealMetrics(it)
+                        service.getSystemService(WindowManager::class.java).defaultDisplay.getRealMetrics(it)
                     }
                     AndroidRect(0, 0, metrics.widthPixels, metrics.heightPixels)
                 }
