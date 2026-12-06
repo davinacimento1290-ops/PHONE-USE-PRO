@@ -9,7 +9,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Color
-import android.graphics.Rect
+import android.graphics.Rect as AndroidRect
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Bundle
@@ -621,7 +621,7 @@ private suspend fun loadSuggestions(): AssistSuggestions {
                         @Suppress("DEPRECATION")
                         service.windowManager.defaultDisplay.getRealMetrics(it)
                     }
-                    Rect(0, 0, metrics.widthPixels, metrics.heightPixels)
+                    AndroidRect(0, 0, metrics.widthPixels, metrics.heightPixels)
                 }
                 TreeCompressor.compress(AccessibilityTreeReader(service).snapshot(bounds.width(), bounds.height())).text
             }
