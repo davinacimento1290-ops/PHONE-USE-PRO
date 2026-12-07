@@ -19,6 +19,7 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -26,6 +27,7 @@ import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -92,11 +94,14 @@ sealed interface AgentEvent {
 /** Thread-safe mailbox for mid-task user instructions. */
 class SteeringQueue {
     private val queue = ArrayList<String>()
+    private val wake = Channel<Unit>(Channel.CONFLATED)
     private var closed = false
 
     @Synchronized fun post(text: String): Boolean {
         if (closed) return false
-        return queue.add(text)
+        val added = queue.add(text)
+        if (added) wake.trySend(Unit)
+        return added
     }
 
     @Synchronized fun drain(): List<String> = queue.toList().also { queue.clear() }
@@ -108,7 +113,14 @@ class SteeringQueue {
         return true
     }
 
-    @Synchronized fun close() { closed = true }
+    @Synchronized fun close() { closed = true; wake.close() }
+
+    /** Suspends until a new instruction is queued; stale wake-ups are ignored. */
+    suspend fun awaitPending() {
+        while (!pending()) {
+            if (wake.receiveCatching().isClosed) return
+        }
+    }
 
     /** Whether an instruction is waiting (it stays queued). */
     @Synchronized fun pending(): Boolean = queue.isNotEmpty()
@@ -120,6 +132,11 @@ class SteeringQueue {
  * [appTips] returns a note of earlier successful ways to work in an app, or null; it is asked once per app, the
  * first time the run sees that app's screen, and the note is added to the input right after.
  */
+private sealed interface TurnAwaitResult {
+    data class Completed(val turn: ModelTurn?) : TurnAwaitResult
+    data object Steered : TurnAwaitResult
+}
+
 class AgentLoop(
     private val model: ModelClient,
     private val executor: ToolExecutor,
@@ -189,6 +206,21 @@ class AgentLoop(
             steering.close()
         }
         emit(failure)
+    }
+
+    private suspend fun awaitTurnOrSteering(input: List<InputItem>, watch: ScreenWatch?): TurnAwaitResult = coroutineScope {
+        val request = async { withTimeout(MODEL_TURN_TIMEOUT_MS) { streamTurn(input, watch) } }
+        val instruction = async { steering.awaitPending() }
+        select {
+            request.onAwait { result ->
+                instruction.cancelAndJoin()
+                TurnAwaitResult.Completed(result)
+            }
+            instruction.onAwait {
+                request.cancelAndJoin()
+                TurnAwaitResult.Steered
+            }
+        }
     }
 
     private class Fail(override val message: String, val code: String? = null) : Exception(message)
@@ -306,10 +338,8 @@ class AgentLoop(
             var restarts = 0
             var turn: ModelTurn
             while (true) {
-                val next = try {
-                    withTimeout(MODEL_TURN_TIMEOUT_MS) {
-                        streamTurn(input, watch.takeIf { restarts < Speculation.MAX_RESTARTS })
-                    }
+                val awaited = try {
+                    awaitTurnOrSteering(input, watch.takeIf { restarts < Speculation.MAX_RESTARTS })
                 } catch (e: TimeoutCancellationException) {
                     // If the user sent a steering instruction while the model was stalled, discard the stuck
                     // request and continue with that instruction. Otherwise end the run with an actionable reply.
@@ -330,6 +360,14 @@ class AgentLoop(
                     overflowRetried = true
                     continue
                 }
+                if (awaited == TurnAwaitResult.Steered) {
+                    // A mid-run instruction interrupts the current model stream instead of waiting for a slow provider.
+                    emit(AgentEvent.TextReset)
+                    addSteering(input)
+                    watch = null
+                    continue@taskLoop
+                }
+                val next = (awaited as TurnAwaitResult.Completed).turn
                 if (next != null) {
                     turn = next
                     break
