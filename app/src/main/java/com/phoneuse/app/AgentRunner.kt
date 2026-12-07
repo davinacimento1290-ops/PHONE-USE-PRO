@@ -805,7 +805,21 @@ class AgentRunner(
             e.deviceUsed && e.source != Source.ROUTINE
         val shouldReturn = ReturnPolicy.shouldReturn(e.source, usedDevice, e.stayInApp, e.outcome) && !keepOverlay
         // Finish any open dictation before bringing another activity forward or reading the reply aloud.
-        val last = e.overlay.release(if (e.cancelled || shouldReturn || keepOverlay) 0 else RESULT_LINGER_MS, runJob, keepVisible = keepOverlay)
+        val retryFromOverlay: ((String) -> Boolean)? = if (keepOverlay && id != null) { instruction ->
+            // The failed run is still completing; wait for its slot to be released, then treat the panel's
+            // next message as a fresh user task rather than steering a queue that has already closed.
+            scope.launch {
+                runJob.join()
+                send(id, instruction, Source.APP)
+            }
+            true
+        } else null
+        val last = e.overlay.release(
+            if (e.cancelled || shouldReturn || keepOverlay) 0 else RESULT_LINGER_MS,
+            runJob,
+            keepVisible = keepOverlay,
+            onRetainedInstruction = retryFromOverlay,
+        )
         if (id != null && answer != null && !e.cancelled && e.source != Source.ROUTINE) {
             guarded("read aloud") {
                 if (settings.readAloud.first()) ReadAloud.speak(context, answer, settings.voiceLanguage.first().tag)
