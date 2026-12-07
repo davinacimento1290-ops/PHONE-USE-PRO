@@ -25,13 +25,20 @@ internal object ModelRetry {
     fun usageLimit(e: ModelException): Boolean {
         if (e.code in USAGE_CODES) return true
         val m = e.message.orEmpty()
-        return e.status == 429 && (USAGE_CODES.any { m.contains(it) } || m.contains("usage limit", ignoreCase = true))
+        val creditExhausted = listOf("more credits", "insufficient credits", "not enough credits", "no credits available")
+            .any { m.contains(it, ignoreCase = true) }
+        return creditExhausted || (e.status == 429 &&
+            (USAGE_CODES.any { m.contains(it, ignoreCase = true) } || m.contains("usage limit", ignoreCase = true)))
     }
 
     fun contextOverflow(e: ModelException): Boolean =
-        e.code == "context_length_exceeded" || e.message.orEmpty().contains("context_length_exceeded") ||
-            e.message.orEmpty().contains("maximum context length", ignoreCase = true) ||
-            e.message.orEmpty().contains("exceeds the context window", ignoreCase = true)
+        val m = e.message.orEmpty()
+        e.code == "context_length_exceeded" || m.contains("context_length_exceeded", ignoreCase = true) ||
+            m.contains("maximum context length", ignoreCase = true) ||
+            m.contains("exceeds the context window", ignoreCase = true) ||
+            m.contains("prompt tokens limit exceeded", ignoreCase = true) ||
+            m.contains("maximum prompt tokens", ignoreCase = true) ||
+            m.contains("input token limit", ignoreCase = true)
 
     /** Whether attempt number [attempt] (0 = the first retry) may go after [e]. */
     fun shouldRetry(e: ModelException, attempt: Int): Boolean {
