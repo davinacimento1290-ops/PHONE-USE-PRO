@@ -11,12 +11,15 @@ import android.graphics.Rect
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Bundle
+import android.os.Build
+import android.util.DisplayMetrics
 import android.os.Handler
 import android.os.Looper
 import android.view.Display
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.annotation.RequiresApi
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
 import com.phoneuse.agent.QuickSettle
 import com.phoneuse.agent.AppInfo
@@ -72,8 +75,17 @@ class AccessibilityDeviceController(
     private suspend fun <T> passThrough(starts: List<Pair<Int, Int>>, block: suspend () -> T): T =
         overlay.let { o -> if (o != null) o.passThrough(starts, block) else block() }
 
-    private fun displayBounds(s: PhoneUseAccessibilityService): Rect =
-        (s.getSystemService(Context.WINDOW_SERVICE) as WindowManager).currentWindowMetrics.bounds
+    private fun displayBounds(s: PhoneUseAccessibilityService): Rect {
+        val wm = s.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            wm.currentWindowMetrics.bounds
+        } else {
+            @Suppress("DEPRECATION")
+            DisplayMetrics().also { wm.defaultDisplay.getRealMetrics(it) }.let {
+                Rect(0, 0, it.widthPixels, it.heightPixels)
+            }
+        }
+    }
 
     /**
      * A screen read: when it started and finished (uptime ms) and what it saw ([snap] may be truncated); its
@@ -249,9 +261,15 @@ class AccessibilityDeviceController(
     }
 
     /** The GPU readback and copy run off the main thread, so the overlay and event delivery do not stall. */
-    private suspend fun takeScreenshotOnce(s: PhoneUseAccessibilityService, copyPixels: Boolean): ShotResult =
-        withTimeoutOrNull(SCREENSHOT_TIMEOUT_MS) { takeScreenshotUnbounded(s, copyPixels) } ?: ShotResult.Error(-2)
+    private suspend fun takeScreenshotOnce(s: PhoneUseAccessibilityService, copyPixels: Boolean): ShotResult {
+        // AccessibilityService.takeScreenshot was added in Android 11. Android 10 can still
+        // use the accessibility tree and gestures, but this screenshot capability is unavailable.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return ShotResult.Error(-3)
+        return withTimeoutOrNull(SCREENSHOT_TIMEOUT_MS) { takeScreenshotUnbounded(s, copyPixels) }
+            ?: ShotResult.Error(-2)
+    }
 
+    @RequiresApi(Build.VERSION_CODES.R)
     private suspend fun takeScreenshotUnbounded(s: PhoneUseAccessibilityService, copyPixels: Boolean): ShotResult =
         suspendCancellableCoroutine { cont ->
             s.takeScreenshot(
@@ -364,16 +382,29 @@ class AccessibilityDeviceController(
 
     /** The screen and its system gesture strips, at least [EDGE_SIDE_DP] / [EDGE_TOP_DP] / [EDGE_BOTTOM_DP] wide. */
     private fun edges(s: PhoneUseAccessibilityService): EdgeGuard.Edges {
-        val metrics = (s.getSystemService(Context.WINDOW_SERVICE) as WindowManager).currentWindowMetrics
-        val gestures = metrics.windowInsets.getInsets(WindowInsets.Type.systemGestures())
         val density = s.resources.displayMetrics.density
         fun dp(v: Int) = (v * density).toInt()
+        val wm = s.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val metrics = wm.currentWindowMetrics
+            val gestures = metrics.windowInsets.getInsets(WindowInsets.Type.systemGestures())
+            return EdgeGuard.Edges(
+                metrics.bounds.width(),
+                metrics.bounds.height(),
+                side = maxOf(gestures.left, gestures.right, dp(EDGE_SIDE_DP)),
+                top = maxOf(gestures.top, dp(EDGE_TOP_DP)),
+                bottom = maxOf(gestures.bottom, dp(EDGE_BOTTOM_DP)),
+            )
+        }
+        // Android 10 fallback: use real display dimensions and conservative edge margins.
+        @Suppress("DEPRECATION")
+        val legacy = DisplayMetrics().also { wm.defaultDisplay.getRealMetrics(it) }
         return EdgeGuard.Edges(
-            metrics.bounds.width(),
-            metrics.bounds.height(),
-            side = maxOf(gestures.left, gestures.right, dp(EDGE_SIDE_DP)),
-            top = maxOf(gestures.top, dp(EDGE_TOP_DP)),
-            bottom = maxOf(gestures.bottom, dp(EDGE_BOTTOM_DP)),
+            legacy.widthPixels,
+            legacy.heightPixels,
+            side = dp(EDGE_SIDE_DP),
+            top = dp(EDGE_TOP_DP),
+            bottom = dp(EDGE_BOTTOM_DP),
         )
     }
 

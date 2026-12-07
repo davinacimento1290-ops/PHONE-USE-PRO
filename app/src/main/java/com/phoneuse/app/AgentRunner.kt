@@ -370,6 +370,11 @@ class AgentRunner(
         suggested: Boolean,
     ) {
         st.runJob = currentCoroutineContext()[Job]
+        // Publish the steering mailbox before the first suspending setup operation. The dock is already
+        // visible during this setup; without this, instructions sent from it were silently refused until
+        // backend, memory and connector initialization had all completed.
+        val queue = SteeringQueue()
+        steering = queue
         // Read once: getters in this very large method trip a D8 register bug (VerifyError on device).
         val msg = RunMessages()
 
@@ -458,7 +463,6 @@ class AgentRunner(
             val title = chats.conversations().first().firstOrNull { it.id == id }?.title
             st.runTitle = title
             st.progress = watchProgress(id, title ?: text)
-            val queue = SteeringQueue()
             // Tools of connected services; a connector that fails is skipped, never the whole run.
             val connectorTools = if (phoneToolsEnabled) try {
                 connectors?.forRun()
@@ -557,7 +561,6 @@ class AgentRunner(
                 },
             )
             steps = st.runSteps
-            steering = queue
             loop.run(history, message.text, observeFirst = source == Source.ASSIST, images = message.images, attached = attachments.isNotEmpty(), note = memoryNote).collect { event ->
                 when (event) {
                     AgentEvent.Thinking -> {

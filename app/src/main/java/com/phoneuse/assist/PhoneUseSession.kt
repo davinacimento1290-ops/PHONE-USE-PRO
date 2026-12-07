@@ -9,11 +9,14 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.Rect as AndroidRect
 import android.graphics.drawable.ColorDrawable
+import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
 import android.service.voice.VoiceInteractionSession
+import android.util.DisplayMetrics
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -610,7 +613,16 @@ private suspend fun loadSuggestions(): AssistSuggestions {
         AssistSuggester.suggest {
             val backend = AppGraph.runner.automaticBackend() ?: return@suggest null
             val screen = withContext(Dispatchers.Default) {
-                val bounds = service.getSystemService(WindowManager::class.java).currentWindowMetrics.bounds
+                val bounds = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    service.getSystemService(WindowManager::class.java).currentWindowMetrics.bounds
+                } else {
+                    @Suppress("DEPRECATION")
+                    val metrics = DisplayMetrics().also {
+                        @Suppress("DEPRECATION")
+                        service.getSystemService(WindowManager::class.java).defaultDisplay.getRealMetrics(it)
+                    }
+                    AndroidRect(0, 0, metrics.widthPixels, metrics.heightPixels)
+                }
                 TreeCompressor.compress(AccessibilityTreeReader(service).snapshot(bounds.width(), bounds.height())).text
             }
             // A light call: the light preset, effort low, never the priority tier, whatever the chat uses.
