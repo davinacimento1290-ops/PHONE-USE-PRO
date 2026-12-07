@@ -18,7 +18,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -27,8 +26,6 @@ import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.selects.select
-import kotlinx.coroutines.selects.onAwait
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -209,18 +206,41 @@ class AgentLoop(
         emit(failure)
     }
 
-    private suspend fun awaitTurnOrSteering(input: List<InputItem>, watch: ScreenWatch?): TurnAwaitResult = coroutineScope {
-        val request = async { withTimeout(MODEL_TURN_TIMEOUT_MS) { streamTurn(input, watch) } }
-        val instruction = async { steering.awaitPending() }
-        select {
-            request.onAwait { result ->
-                instruction.cancelAndJoin()
-                TurnAwaitResult.Completed(result)
+    private suspend fun FlowCollector<AgentEvent>.awaitTurnOrSteering(
+        input: List<InputItem>,
+        watch: ScreenWatch?,
+    ): TurnAwaitResult = coroutineScope {
+        val result = Channel<Result<TurnAwaitResult>>(capacity = 1)
+        val request = launch {
+            try {
+                val turn = withTimeout(MODEL_TURN_TIMEOUT_MS) { streamTurn(input, watch) }
+                result.send(Result.success(TurnAwaitResult.Completed(turn)))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                result.send(Result.failure(e))
             }
-            instruction.onAwait {
-                request.cancelAndJoin()
-                TurnAwaitResult.Steered
+        }
+        val instruction = launch {
+            try {
+                steering.awaitPending()
+                result.send(Result.success(TurnAwaitResult.Steered))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                result.send(Result.failure(e))
             }
+        }
+
+        try {
+            val outcome = result.receive().getOrThrow()
+            if (outcome is TurnAwaitResult.Completed) instruction.cancelAndJoin()
+            else request.cancelAndJoin()
+            outcome
+        } finally {
+            request.cancel()
+            instruction.cancel()
+            result.close()
         }
     }
 
