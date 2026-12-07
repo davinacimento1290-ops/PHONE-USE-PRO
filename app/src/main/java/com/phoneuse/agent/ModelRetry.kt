@@ -31,14 +31,15 @@ internal object ModelRetry {
             (USAGE_CODES.any { m.contains(it, ignoreCase = true) } || m.contains("usage limit", ignoreCase = true)))
     }
 
-    fun contextOverflow(e: ModelException): Boolean =
+    fun contextOverflow(e: ModelException): Boolean {
         val m = e.message.orEmpty()
-        e.code == "context_length_exceeded" || m.contains("context_length_exceeded", ignoreCase = true) ||
+        return e.code == "context_length_exceeded" || m.contains("context_length_exceeded", ignoreCase = true) ||
             m.contains("maximum context length", ignoreCase = true) ||
             m.contains("exceeds the context window", ignoreCase = true) ||
             m.contains("prompt tokens limit exceeded", ignoreCase = true) ||
             m.contains("maximum prompt tokens", ignoreCase = true) ||
             m.contains("input token limit", ignoreCase = true)
+    }
 
     /** Whether attempt number [attempt] (0 = the first retry) may go after [e]. */
     fun shouldRetry(e: ModelException, attempt: Int): Boolean {
