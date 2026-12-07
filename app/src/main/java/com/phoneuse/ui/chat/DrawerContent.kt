@@ -46,6 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.phoneuse.chat.Conversation
+import com.phoneuse.ui.theme.KeltaMark
 import com.phoneuse.ui.theme.MonoStyle
 import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.pu
@@ -81,7 +82,9 @@ fun DrawerContent(
             Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 18.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("OpenPhoneUse", Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp, color = c.text)
+            KeltaMark(size = 34.dp)
+            Spacer(Modifier.width(10.dp))
+            Text("KELTA", Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.8.sp, color = c.text)
             val pill = RoundedCornerShape(20.dp)
             Row(
                 Modifier

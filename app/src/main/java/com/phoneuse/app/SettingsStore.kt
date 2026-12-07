@@ -189,6 +189,7 @@ class SettingsStore internal constructor(
     val unfoldedLayout: Flow<UnfoldedLayout> = store.data.map { prefs -> enumOf(prefs[UNFOLDED], UnfoldedLayout.SIDE_BY_SIDE) }
     val appWindowMode: Flow<AppWindowMode> = store.data.map { prefs -> enumOf(prefs[APP_WINDOW_MODE], AppWindowMode.NORMAL) }
     val appLanguage: Flow<AppLanguage> = store.data.map { prefs -> enumOf(prefs[APP_LANGUAGE], AppLanguage.SYSTEM) }
+    val languageSetupComplete: Flow<Boolean> = store.data.map { prefs -> prefs[LANGUAGE_SETUP_COMPLETE] ?: false }
     val voiceLanguage: Flow<VoiceLanguage> = store.data.map { prefs -> enumOf(prefs[VOICE_LANG], DEFAULT_VOICE_LANGUAGE) }
 
     /** Settings "받아쓰기 대기 시간": how long the mic waits for the first word and through a pause, in seconds. */
@@ -422,6 +423,10 @@ class SettingsStore internal constructor(
         store.edit { it[APP_LANGUAGE] = v.name }
     }
 
+    suspend fun setLanguageSetupComplete(v: Boolean) {
+        store.edit { it[LANGUAGE_SETUP_COMPLETE] = v }
+    }
+
     suspend fun setVoiceLanguage(v: VoiceLanguage) {
         store.edit { it[VOICE_LANG] = v.name }
     }
@@ -522,6 +527,7 @@ class SettingsStore internal constructor(
         private val UNFOLDED = stringPreferencesKey("unfolded_layout")
         private val APP_WINDOW_MODE = stringPreferencesKey("app_window_mode")
         private val APP_LANGUAGE = stringPreferencesKey("app_language")
+        private val LANGUAGE_SETUP_COMPLETE = booleanPreferencesKey("language_setup_complete")
         private val VOICE_LANG = stringPreferencesKey("voice_language")
         private val DICTATION_WAIT_SECONDS = intPreferencesKey("dictation_wait_seconds")
         private val READ_ALOUD = booleanPreferencesKey("read_aloud")

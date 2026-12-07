@@ -43,6 +43,7 @@ import com.phoneuse.proactive.NudgeLog
 import com.phoneuse.proactive.SentNudge
 import com.phoneuse.today.TodayTile
 import com.phoneuse.ui.home.NudgeCards
+import com.phoneuse.ui.theme.KeltaMark
 import com.phoneuse.ui.theme.MonoStyle
 import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.pu
@@ -106,9 +107,16 @@ fun HomeContent(
                 .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(if (wide) 18.dp else 22.dp),
         ) {
-            Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(homeDateLine(now, zone), style = MonoStyle, fontSize = 12.5.sp, color = c.textSub)
-                Text(tr("Today", "오늘 챙길 것"), fontSize = 26.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp, color = c.text)
+            Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    KeltaMark(size = 38.dp)
+                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text("KELTA", fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp, color = c.text)
+                        Text(tr("Your phone, in command", "Seu celular, no seu comando"), fontSize = 11.5.sp, color = c.textSub)
+                    }
+                }
+                Text(homeDateLine(now, zone), style = MonoStyle, fontSize = 12.sp, color = c.textSub)
+                Text(tr("How can I help?", "오늘 챙길 것"), fontSize = 27.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp, color = c.text)
             }
 
             val nudges = remember(nudgeLog, now) { NudgeLog.active(nudgeLog, now) }

@@ -167,6 +167,8 @@ class MainActivity : ComponentActivity() {
         )
         setContent {
             val appLanguage by AppGraph.settings.appLanguage.collectAsState(AppLanguage.SYSTEM)
+            val languageSetupComplete by AppGraph.settings.languageSetupComplete.collectAsState(false)
+            val setupScope = rememberCoroutineScope()
             SideEffect { Lang.setLanguage(appLanguage, resources.configuration.locales) }
             val loaded by AppGraph.themeMode.collectAsState()
             val theme = loaded ?: return@setContent
@@ -185,7 +187,16 @@ class MainActivity : ComponentActivity() {
             PhoneUseTheme(dark, fontSize.scale) {
                 // Card state by card, above every layout: a card keeps its selection when it moves between
                 // the chat, the unfolded result pane and flex mode.
-                AppRoot(theme, resumeTick, openRequest, nudgeRequest, { nudgeRequest = null }, screenRequest, { screenRequest = null }, promptRequest, { promptRequest = null }) { openRequest = null }
+                if (!languageSetupComplete) {
+                    LanguageWelcomeScreen { language ->
+                        setupScope.launch {
+                            AppGraph.settings.setAppLanguage(language)
+                            AppGraph.settings.setLanguageSetupComplete(true)
+                        }
+                    }
+                } else {
+                    AppRoot(theme, resumeTick, openRequest, nudgeRequest, { nudgeRequest = null }, screenRequest, { screenRequest = null }, promptRequest, { promptRequest = null }) { openRequest = null }
+                }
             }
         }
     }

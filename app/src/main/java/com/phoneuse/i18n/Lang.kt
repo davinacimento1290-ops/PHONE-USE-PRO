@@ -69,6 +69,7 @@ object Lang {
     // Core navigation, settings, and floating-panel strings. Unmapped legacy strings stay in English.
     private val portuguese = mapOf(
         "Back" to "Voltar", "Settings" to "Configurações", "Multitasking" to "Multitarefas",
+        "How can I help?" to "Como posso ajudar?", "Your phone, in command" to "Seu celular, no seu comando",
         "App window mode" to "Modo de janela dos aplicativos", "Normal" to "Normal",
         "Split screen" to "Tela dividida", "Floating window" to "Janela flutuante",
         "Open an installed app" to "Abrir um aplicativo instalado",
@@ -103,6 +104,7 @@ object Lang {
     )
     private val spanish = mapOf(
         "Back" to "Volver", "Settings" to "Ajustes", "Multitasking" to "Multitarea",
+        "How can I help?" to "¿Cómo puedo ayudarte?", "Your phone, in command" to "Tu teléfono, bajo tu control",
         "App window mode" to "Modo de ventana de aplicaciones", "Normal" to "Normal",
         "Split screen" to "Pantalla dividida", "Floating window" to "Ventana flotante",
         "Open an installed app" to "Abrir una aplicación instalada",
