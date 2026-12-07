@@ -68,6 +68,7 @@ fun DrawerContent(
     /** The board's "루틴 n" tool button; [routinesOn] is how many are switched on. */
     onRoutines: (() -> Unit)? = null,
     routinesOn: Int = 0,
+    onCodeLab: (() -> Unit)? = null,
 ) {
     val c = pu
     var confirmDelete by remember { mutableStateOf<Conversation?>(null) }
@@ -114,6 +115,20 @@ fun DrawerContent(
             ) {
                 Text(tr("Routines", "루틴"), Modifier.weight(1f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.text)
                 Text("$routinesOn", fontSize = 13.sp, color = c.textSub, style = com.phoneuse.ui.theme.MonoStyle)
+            }
+        }
+
+        if (onCodeLab != null) {
+            val tool = RoundedCornerShape(14.dp)
+            Row(
+                Modifier.padding(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 6.dp)
+                    .fillMaxWidth().height(48.dp).clip(tool).background(c.surface)
+                    .border(1.dp, c.line, tool).clickable(role = Role.Button, onClick = onCodeLab)
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("</>", Modifier.width(42.dp), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = c.text)
+                Text("Code Lab", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.text)
             }
         }
 

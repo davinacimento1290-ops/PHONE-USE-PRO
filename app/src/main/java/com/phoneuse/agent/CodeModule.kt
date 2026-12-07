@@ -27,8 +27,9 @@ internal class CodeModule(
         ),
     )
 
-    override suspend fun run(name: String, args: JsonObject, context: ToolContext): ToolResult = try {
-        when (name) {
+    override suspend fun run(name: String, args: JsonObject, context: ToolContext): ToolResult {
+        return try {
+            when (name) {
             "preview_html" -> {
                 val source = args.requireStr("source")
                 if (source.length > MAX_HTML_CHARS) return fail("HTML exceeds the 180 KB preview limit.")
@@ -56,11 +57,12 @@ internal class CodeModule(
                 }
             }
             else -> fail("Unknown code tool.")
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            fail(e.message ?: "Code execution failed.")
         }
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        fail(e.message ?: "Code execution failed.")
     }
 
     private fun ok(message: String) = ToolResult(message, null, null, null)
