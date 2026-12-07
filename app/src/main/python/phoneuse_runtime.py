@@ -5,6 +5,7 @@ import http.server
 import io
 import json
 import threading
+import traceback
 import time
 
 _ALLOWED_IMPORTS = {
@@ -14,6 +15,12 @@ _ALLOWED_IMPORTS = {
 _FORBIDDEN_CALLS = {
     "open", "eval", "exec", "compile", "__import__", "input", "breakpoint",
     "getattr", "setattr", "delattr", "globals", "locals", "vars",
+    "system", "popen", "remove", "unlink", "rmdir", "chmod", "fork",
+    "spawn", "execv", "execvp", "execve",
+}
+_BLOCKED_ATTRIBUTES = {
+    "os", "sys", "socket", "subprocess", "shutil", "pathlib", "ctypes",
+    "importlib", "builtins", "__builtins__",
 }
 _servers = []
 _active_thread = None
@@ -29,7 +36,7 @@ def _name(node):
 
 def _validate(source):
     tree = ast.parse(source, filename="<phone-use-python>", mode="exec")
-    server_names = {"HTTPServer", "ThreadingHTTPServer", "TCPServer", "ThreadingTCPServer"}
+    server_names = {"HTTPServer", "ThreadingHTTPServer"}
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
@@ -50,8 +57,8 @@ def _validate(source):
                 if not isinstance(port, ast.Constant) or not isinstance(port.value, int) or not (port.value == 0 or 1024 <= port.value <= 65535):
                     raise ValueError("Use a literal local port between 1024 and 65535, or 0 for an automatic port.")
         elif isinstance(node, ast.Attribute):
-            if node.attr.startswith("__"):
-                raise ValueError("Dunder attribute access is disabled in Code Lab.")
+            if node.attr.startswith("__") or node.attr in _BLOCKED_ATTRIBUTES:
+                raise ValueError("Restricted module or dunder attribute access is disabled in Code Lab.")
         elif isinstance(node, ast.Name):
             if node.id.startswith("__") and node.id != "__name__":
                 raise ValueError("Dunder names are disabled in Code Lab.")
@@ -78,9 +85,14 @@ def run(source):
     output = io.StringIO()
     namespace = {"__name__": "__main__"}
 
+    errors = []
+
     def execute():
-        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
-            exec(compile(source, "<phone-use-python>", "exec"), namespace, namespace)
+        try:
+            with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+                exec(compile(source, "<phone-use-python>", "exec"), namespace, namespace)
+        except Exception:
+            errors.append(traceback.format_exc())
 
     worker = threading.Thread(target=execute, name="PhoneUsePython", daemon=True)
     _active_thread = worker
@@ -104,4 +116,8 @@ def run(source):
             "url": None,
             "error": "Python did not finish within 3 seconds and no local HTTP server was detected.",
         })
-    return json.dumps({"output": output.getvalue(), "url": url, "error": None})
+    return json.dumps({
+        "output": output.getvalue(),
+        "url": url,
+        "error": errors[0] if errors else None,
+    })

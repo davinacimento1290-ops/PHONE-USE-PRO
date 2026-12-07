@@ -22,7 +22,7 @@ internal class CodeModule(
         ),
         ToolSpec(
             "run_python_preview",
-            "Run a user-requested Python script in the bundled Python runtime. Use for Python examples and local HTTP servers. HTTP servers must bind only to 127.0.0.1 or localhost and use a literal port. The app asks the user to confirm execution. When a local HTTP server is detected, its page opens in Code Lab.",
+            "Run a user-requested Python script in the bundled Python runtime. Use for Python examples and local HTTP servers. HTTP servers must bind only to 127.0.0.1 or localhost and use a literal port. The app asks the user to confirm execution. Assign the HTTPServer or ThreadingHTTPServer instance to a variable before calling serve_forever; use a literal localhost address. When detected, its page opens in Code Lab.",
             schema(required = listOf("source"), props = mapOf("source" to prop("string", "Python 3 source code, maximum 32 KB."))),
         ),
     )

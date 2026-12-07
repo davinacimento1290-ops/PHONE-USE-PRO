@@ -36,6 +36,7 @@ object CodeWorkspace {
         mutable.value = mutable.value.copy(
             revision = mutable.value.revision + 1,
             mode = "PYTHON",
+            html = "",
             url = url,
             pythonSource = source,
             output = output,
