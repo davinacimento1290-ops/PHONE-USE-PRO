@@ -5,6 +5,11 @@ plugins {
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.aboutlibraries)
+    id("com.chaquo.python")
+}
+
+chaquopy {
+    defaultConfig { version = "3.13" }
 }
 
 android {
@@ -16,7 +21,8 @@ android {
         minSdk = 31
         targetSdk = 36
         versionCode = 10
-        versionName = "0.0.10"
+        versionName = "0.0.11"
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
 
     // The release key stays outside the repository: in ~/.openphoneuse/keystore.properties on the maintainer's
