@@ -55,6 +55,16 @@ class ModelRetryMessageTest {
         assertEquals("대화가 너무 길어져 모델이 처리할 수 없어요. 새 대화에서 다시 시도해 주세요.", ModelRetry.message(e))
     }
 
+    @Test fun inFlightCreditConflictIsTemporaryNotAnExhaustedCreditLimit() {
+        val e = ModelException(402, "This request would exceed your available credits given your current in-flight requests. Retry after in-flight requests settle, or add credits.", retryable = false)
+        assertEquals(true, ModelRetry.inFlightCreditConflict(e))
+        assertEquals(false, ModelRetry.usageLimit(e))
+        assertEquals(true, ModelRetry.shouldRetry(e, 0))
+        assertEquals(true, ModelRetry.shouldRetry(e, ModelRetry.IN_FLIGHT_RETRIES - 1))
+        assertEquals(false, ModelRetry.shouldRetry(e, ModelRetry.IN_FLIGHT_RETRIES))
+        assertEquals("O provedor está reservando seus créditos disponíveis para outras solicitações. O KELTA tentou novamente; aguarde as outras solicitações terminarem e tente mais uma vez.", ModelRetry.message(e))
+    }
+
     @Test fun openRouterInsufficientCreditsIsNotReportedAsGenericRateLimit() {
         val e = ModelException(402, "This request requires more credits, or fewer max_tokens.")
         assertEquals(true, ModelRetry.usageLimit(e))
