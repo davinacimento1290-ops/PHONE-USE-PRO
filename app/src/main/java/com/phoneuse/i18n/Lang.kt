@@ -14,7 +14,6 @@ object Lang {
     @Volatile private var selected: AppLanguage = AppLanguage.SYSTEM
     @Volatile private var systemLocale: Locale = Locale.getDefault()
     @Volatile var korean: Boolean = isKorean(Locale.getDefault())
-        private set
 
     fun setLanguage(language: AppLanguage, locales: LocaleList) {
         selected = language
