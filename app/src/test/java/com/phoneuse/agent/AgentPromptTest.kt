@@ -75,6 +75,10 @@ class AgentPromptTest {
         assertFalse(AgentPrompt.requiresAgentTools("oi"))
         assertFalse(AgentPrompt.requiresAgentTools("pesquise sobre a previsão do tempo"))
         assertTrue(AgentPrompt.requiresAgentTools("abre o Instagram e pesquisa vini jr"))
+        assertTrue(AgentPrompt.requiresAgentTools("liga a lanterna"))
+        assertTrue(AgentPrompt.requiresAgentTools("aumenta o volume"))
+        assertTrue(AgentPrompt.requiresAgentTools("abre o WhatsApp"))
+        assertFalse(AgentPrompt.requiresAgentTools("como funciona a lanterna do celular?"))
         assertTrue(AgentPrompt.requiresAgentTools("lembra do meu aniversário"))
 
         val compact = AgentPrompt.build(
