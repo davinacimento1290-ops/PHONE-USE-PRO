@@ -42,6 +42,7 @@ import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -63,6 +64,8 @@ import com.phoneuse.app.AuthMode
 import com.phoneuse.app.ModelProviders
 import com.phoneuse.app.ReasoningEffort
 import com.phoneuse.app.SettingsStore
+import com.phoneuse.i18n.AppLanguage
+import com.phoneuse.i18n.Lang
 import com.phoneuse.app.ThemeMode
 import com.phoneuse.ui.chat.ChatPaneLayout
 import com.phoneuse.ui.chat.ChatPaneState
@@ -163,6 +166,8 @@ class MainActivity : ComponentActivity() {
             },
         )
         setContent {
+            val appLanguage by AppGraph.settings.appLanguage.collectAsState(AppLanguage.SYSTEM)
+            SideEffect { Lang.setLanguage(appLanguage, resources.configuration.locales) }
             val loaded by AppGraph.themeMode.collectAsState()
             val theme = loaded ?: return@setContent
             val dark = isDark(theme)
