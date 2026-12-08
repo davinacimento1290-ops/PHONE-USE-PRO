@@ -117,7 +117,7 @@ class AgentPromptTest {
 
     @Test fun assistantPersonaAndAnswerQuality() {
         val i = AgentPrompt.INSTRUCTIONS
-        assertTrue(i.startsWith("You are KELTA, the user's everyday AI assistant on their phone."))
+        assertTrue(i.startsWith("You are KELTA, the AI assistant built into the KELTA app."))
         assertTrue("Answer quality:" in i)
         assertTrue("Reply in the language of the user's message" in i)
         // finish's summary is the user-facing answer, not a one-liner.
