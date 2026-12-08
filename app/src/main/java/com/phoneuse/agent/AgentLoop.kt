@@ -39,6 +39,8 @@ import kotlinx.serialization.json.intOrNull
 import java.util.Base64
 import java.util.concurrent.atomic.AtomicBoolean
 
+private const val DEFAULT_INPUT_BUDGET_CHARS = 300_000
+
 sealed interface AgentEvent {
     data object Thinking : AgentEvent
     data class Acting(val description: String) : AgentEvent
@@ -155,7 +157,7 @@ class AgentLoop(
      * Input size (characters of text and reasoning) above which older parts of the run are cut down (see
      * [compact]); about a third to half of the model's window, so a long task never reaches the limit.
      */
-    private val inputBudgetChars: Int = INPUT_BUDGET_CHARS,
+    private val inputBudgetChars: Int = DEFAULT_INPUT_BUDGET_CHARS,
     /** Jitter for retry waits (tests pass a seeded one). */
     private val random: kotlin.random.Random = kotlin.random.Random.Default,
     /** Ordinary chat omits all phone, memory and connector tool schemas from the request. */
@@ -839,8 +841,6 @@ class AgentLoop(
         /** A model turn must eventually return instead of leaving the UI in Thinking forever. */
         const val MODEL_TURN_TIMEOUT_MS = 180_000L
 
-        /** Default [inputBudgetChars]. */
-        const val INPUT_BUDGET_CHARS = 300_000
 
         /** A trim goes down to this share of the budget, so the next one is many steps away. */
         const val TRIM_TARGET = 0.6
