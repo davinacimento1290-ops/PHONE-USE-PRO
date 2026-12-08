@@ -133,8 +133,8 @@ object Lang {
         "Connect" to "Conectar", "Disconnect" to "Desconectar",
         "Test connection" to "Testar conexão", "Code" to "Código",
         "Preview" to "Prévia", "Run code" to "Executar código", "Output" to "Saída",
-        "Clear" to "Limpar", "Select all" to "Selecionar tudo"
-\n        "Normal opens apps full screen. Split screen asks Android to place the app beside Phone Use. Floating window requests a smaller freeform window; Android may ignore it on devices without freeform support." to "Normal abre aplicativos em tela cheia. Tela dividida pede ao Android para colocar o aplicativo ao lado do Phone Use. Janela flutuante solicita uma janela menor; o Android pode ignorar o pedido em aparelhos sem suporte a janelas livres."
+        "Clear" to "Limpar", "Select all" to "Selecionar tudo",
+        "Normal opens apps full screen. Split screen asks Android to place the app beside Phone Use. Floating window requests a smaller freeform window; Android may ignore it on devices without freeform support." to "Normal abre aplicativos em tela cheia. Tela dividida pede ao Android para colocar o aplicativo ao lado do Phone Use. Janela flutuante solicita uma janela menor; o Android pode ignorar o pedido em aparelhos sem suporte a janelas livres."
     )
     private val spanish = mapOf(
         "Back" to "Volver", "Settings" to "Ajustes", "Multitasking" to "Multitarea",
