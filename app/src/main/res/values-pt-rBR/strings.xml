@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">KELTA</string>
+    <string name="accessibility_service_description">O KELTA lê a tela e controla aplicativos quando você solicita.</string>
+    <string name="widget_ask_label">Barra de perguntas</string>
+    <string name="widget_ask_description">Digite ou fale uma tarefa; sugestões ajudam a escolher o que pedir</string>
+    <string name="widget_ask_preview">Pergunte qualquer coisa</string>
+    <string name="widget_live_label">Tarefa em andamento</string>
+    <string name="widget_live_description">Acompanhe a tarefa passo a passo e interrompa pela tela inicial</string>
+    <string name="widget_live_preview">Ativando economia de bateria · Etapa 2</string>
+    <string name="widget_brief_label">Resumo de hoje</string>
+    <string name="widget_brief_description">Resumo do restante do dia criado pela IA e atualizado em segundo plano</string>
+    <string name="widget_brief_preview">Próximo: reunião às 15:00, depois mais 1. Alarme às 07:00.</string>
+    <string name="widget_actions_label">Ações rápidas</string>
+    <string name="widget_actions_description">Atalhos de um toque para suas tarefas salvas</string>
+    <string name="widget_actions_preview">Silenciar por 1 hora · Ir para a tela inicial</string>
+    <string name="widget_routines_label">Rotinas</string>
+    <string name="widget_routines_description">Suas rotinas, com o próximo horário e um botão para executar</string>
+    <string name="widget_routines_preview">Resumo da manhã · Hoje às 07:00</string>
+    <string name="widget_memory_label">Lembrar disso</string>
+    <string name="widget_memory_description">Anote algo para o KELTA lembrar</string>
+    <string name="widget_memory_preview">Lembrar disso</string>
+    <string name="widget_actions_preview_1">Silenciar por 1h</string>
+    <string name="widget_actions_preview_2">Ir para a tela inicial</string>
+    <string name="widget_actions_preview_3">Alertas</string>
+    <string name="widget_actions_preview_4">Amanhã</string>
+    <string name="widget_actions_preview_5">Alarme 07:00</string>
+    <string name="widget_actions_preview_6">Economia de bateria</string>
+    <string name="widget_live_preview_title">Economizar bateria</string>
+    <string name="widget_live_preview_stop">Parar</string>
+    <string name="widget_brief_preview_date">Ter, 11 de nov. · há 5 min</string>
+    <string name="widget_brief_preview_source">Criado pela IA com dados do seu celular</string>
+    <string name="widget_brief_preview_more">Mais</string>
+    <string name="widget_routines_preview_count">2 ativadas</string>
+    <string name="widget_routines_preview_1_title">Resumo da manhã</string>
+    <string name="widget_routines_preview_1_when">Hoje às 07:00 · Todos os dias às 07:00</string>
+    <string name="widget_routines_preview_2_title">Desacelerar</string>
+    <string name="widget_routines_preview_2_when">Hoje às 23:00 · Todos os dias às 23:00</string>
+    <string name="widget_memory_preview_title">Memória</string>
+    <string name="widget_memory_preview_1">Aniversário da mãe: 12 de mar.</string>
+    <string name="widget_memory_preview_2">Escritório: Gangnam</string>
+    <string name="widget_memory_preview_count">24 itens salvos</string>
+</resources>
