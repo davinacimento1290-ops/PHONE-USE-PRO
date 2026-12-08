@@ -15,6 +15,7 @@ import com.phoneuse.model.ModelTurn
 import com.phoneuse.model.WebSearchCall
 import com.phoneuse.screen.CompressedScreen
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.delay
