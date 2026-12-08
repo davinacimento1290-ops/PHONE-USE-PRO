@@ -26,6 +26,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -187,13 +189,17 @@ class AgentLoop(
         images: List<InputItem.UserImage> = emptyList(),
         attached: Boolean = images.isNotEmpty(),
         note: String? = null,
-    ): Flow<AgentEvent> = channelFlow {
+    ): Flow<AgentEvent> = flow {
+        // A flow emission completes only after the collector has handled the event. Keep this
+        // notification outside channelFlow so the first screen read cannot race ahead of the UI.
+        if (observeFirst) emit(AgentEvent.DeviceUse)
+        emitAll(channelFlow {
         val failure = try {
             if (attached) executor.markThirdParty()
             // The user's own words, which a send's user_authorized is checked against once the run read other text.
             // A message with attachments may carry file text the user did not write, so it does not count.
             if (!attached) executor.userSaid(message)
-            loop(history, message, observeFirst, images, note)
+            loop(history, message, observeFirst, images, note, initialDeviceUseReported = observeFirst)
             return@channelFlow
         } catch (e: CancellationException) {
             throw e
@@ -207,7 +213,7 @@ class AgentLoop(
             steering.close()
         }
         send(failure)
-    }.buffer(Channel.RENDEZVOUS)
+    }.buffer(Channel.RENDEZVOUS))
 
     private suspend fun ProducerScope<AgentEvent>.awaitTurnOrSteering(
         input: List<InputItem>,
@@ -270,6 +276,7 @@ class AgentLoop(
         observeFirst: Boolean,
         images: List<InputItem.UserImage>,
         note: String?,
+        initialDeviceUseReported: Boolean = false,
     ) {
         val input = ArrayList<InputItem>(history)
         note?.takeIf { it.isNotBlank() }?.let { input += InputItem.DeveloperText(it) }
@@ -301,7 +308,7 @@ class AgentLoop(
         val tipped = HashSet<String>()
         val actions = LinkedHashMap<String, MutableList<String>>()
         if (observeFirst) {
-            send(AgentEvent.DeviceUse)
+            if (!initialDeviceUseReported) send(AgentEvent.DeviceUse)
             deviceUsed = true
             val observed = executor.observe()
             current = observed.screen ?: throw Fail(tr("Error: couldn't read the screen", "오류: 화면을 읽지 못했어요"))
