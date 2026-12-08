@@ -24,10 +24,11 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.FlowCollector
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.yield
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -185,7 +186,7 @@ class AgentLoop(
         images: List<InputItem.UserImage> = emptyList(),
         attached: Boolean = images.isNotEmpty(),
         note: String? = null,
-    ): Flow<AgentEvent> = flow {
+    ): Flow<AgentEvent> = channelFlow {
         val failure = try {
             if (attached) executor.markThirdParty()
             // The user's own words, which a send's user_authorized is checked against once the run read other text.
@@ -235,9 +236,24 @@ class AgentLoop(
 
         try {
             val outcome = result.receive().getOrThrow()
-            if (outcome is TurnAwaitResult.Completed) instruction.cancelAndJoin()
-            else request.cancelAndJoin()
-            outcome
+            if (outcome is TurnAwaitResult.Completed) {
+                instruction.cancelAndJoin()
+                outcome
+            } else {
+                // A user instruction and a completed model response can become ready in the same scheduler turn.
+                // Give an already-returning response one dispatch opportunity before cancelling it; this preserves
+                // its text/tool results so the follow-up is appended instead of silently discarding completed work.
+                yield()
+                val completed = if (request.isCompleted) result.tryReceive().getOrNull()?.getOrThrow() else null
+                if (completed is TurnAwaitResult.Completed) {
+                    request.join()
+                    instruction.cancelAndJoin()
+                    completed
+                } else {
+                    request.cancelAndJoin()
+                    outcome
+                }
+            }
         } finally {
             request.cancel()
             instruction.cancel()
