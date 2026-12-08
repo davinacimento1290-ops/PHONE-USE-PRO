@@ -216,6 +216,7 @@ class AgentLoop(
         }
         send(failure)
     }.buffer(Channel.RENDEZVOUS))
+    }
 
     private suspend fun ProducerScope<AgentEvent>.awaitTurnOrSteering(
         input: List<InputItem>,
