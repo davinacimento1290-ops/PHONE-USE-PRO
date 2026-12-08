@@ -412,7 +412,7 @@ class AgentRunner(
                 withContext(Dispatchers.IO) {
                     HistoryBuilder.build(
                         chats.messages(firstId).first(),
-                        maxChars = if (phoneToolsEnabled) 24_000 else 6_000,
+                        maxChars = if (phoneToolsEnabled) 4_000 else 6_000,
                         loadImage = budget.load(attachmentStore::loadImage),
                     )
                 }
