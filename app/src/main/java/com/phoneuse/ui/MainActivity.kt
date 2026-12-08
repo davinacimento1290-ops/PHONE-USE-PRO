@@ -42,6 +42,7 @@ import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -63,6 +64,8 @@ import com.phoneuse.app.AuthMode
 import com.phoneuse.app.ModelProviders
 import com.phoneuse.app.ReasoningEffort
 import com.phoneuse.app.SettingsStore
+import com.phoneuse.i18n.AppLanguage
+import com.phoneuse.i18n.Lang
 import com.phoneuse.app.ThemeMode
 import com.phoneuse.ui.chat.ChatPaneLayout
 import com.phoneuse.ui.chat.ChatPaneState
@@ -71,6 +74,8 @@ import com.phoneuse.ui.cards.CardUiState
 import com.phoneuse.ui.cards.LocalCardStates
 import androidx.compose.runtime.CompositionLocalProvider
 import com.phoneuse.ui.chat.ChatScreen
+import com.phoneuse.code.CodeWorkspace
+import com.phoneuse.ui.code.CodeLabScreen
 import com.phoneuse.ui.chat.ChatViewModel
 import com.phoneuse.ui.chat.ConversationDraft
 import com.phoneuse.ui.chat.ConversationDrafts
@@ -117,7 +122,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private enum class Screen { CHAT, SETTINGS, USAGE, MEMORY, CONNECTORS, DIGEST, ROUTINES, NUDGES }
+private enum class Screen { CHAT, SETTINGS, USAGE, MEMORY, CONNECTORS, DIGEST, ROUTINES, NUDGES, CODE_LAB }
 
 /** Width from which the conversation list stays on screen (unfolded Fold, tablets). */
 private val WIDE = FoldLayoutPolicy.WIDE_DP.dp
@@ -161,6 +166,10 @@ class MainActivity : ComponentActivity() {
             },
         )
         setContent {
+            val appLanguage by AppGraph.settings.appLanguage.collectAsState(AppLanguage.SYSTEM)
+            val languageSetupComplete by AppGraph.settings.languageSetupComplete.collectAsState(false)
+            val setupScope = rememberCoroutineScope()
+            SideEffect { Lang.setLanguage(appLanguage, resources.configuration.locales) }
             val loaded by AppGraph.themeMode.collectAsState()
             val theme = loaded ?: return@setContent
             val dark = isDark(theme)
@@ -178,7 +187,16 @@ class MainActivity : ComponentActivity() {
             PhoneUseTheme(dark, fontSize.scale) {
                 // Card state by card, above every layout: a card keeps its selection when it moves between
                 // the chat, the unfolded result pane and flex mode.
-                AppRoot(theme, resumeTick, openRequest, nudgeRequest, { nudgeRequest = null }, screenRequest, { screenRequest = null }, promptRequest, { promptRequest = null }) { openRequest = null }
+                if (!languageSetupComplete) {
+                    LanguageWelcomeScreen { language ->
+                        setupScope.launch {
+                            AppGraph.settings.setAppLanguage(language)
+                            AppGraph.settings.setLanguageSetupComplete(true)
+                        }
+                    }
+                } else {
+                    AppRoot(theme, resumeTick, openRequest, nudgeRequest, { nudgeRequest = null }, screenRequest, { screenRequest = null }, promptRequest, { promptRequest = null }) { openRequest = null }
+                }
             }
         }
     }
@@ -367,6 +385,11 @@ private fun AppRoot(
     }
 
     var screen by rememberSaveable { mutableStateOf(Screen.CHAT) }
+    val codePreview by CodeWorkspace.state.collectAsState()
+    val appVisible by AppGraph.uiVisible.collectAsState()
+    LaunchedEffect(codePreview.revision, appVisible) {
+        if (codePreview.revision > 0L && appVisible) screen = Screen.CODE_LAB
+    }
     // Where the memory screen was opened from (the chat's memory chips or settings); back returns there.
     var memoryFrom by rememberSaveable { mutableStateOf(Screen.SETTINGS) }
     // Where the digest was opened from (settings or the home tile); back returns there.
@@ -660,6 +683,10 @@ private fun AppRoot(
                 screen = Screen.SETTINGS
                 scope.launch { drawerState.close() }
             },
+            onCodeLab = {
+                screen = Screen.CODE_LAB
+                scope.launch { drawerState.close() }
+            },
             modifier = modifier,
             onRoutines = {
                 screen = Screen.ROUTINES
@@ -702,6 +729,9 @@ private fun AppRoot(
         )
 
         when (screen) {
+            Screen.CODE_LAB -> Box(Modifier.fillMaxSize().windowInsetsPadding(topInsets), contentAlignment = Alignment.TopCenter) {
+                CodeLabScreen(onBack = { screen = Screen.CHAT }, modifier = Modifier.widthIn(max = 760.dp).fillMaxSize())
+            }
             Screen.ROUTINES -> Box(Modifier.fillMaxSize().windowInsetsPadding(topInsets), contentAlignment = Alignment.TopCenter) {
                 RoutinesScreen(
                     onBack = { screen = Screen.CHAT },

@@ -49,6 +49,7 @@ class ChatCompletionsClientTest {
         val body = bodyOf(req)
         assertEquals("grok-test", body["model"]!!.jsonPrimitive.content)
         assertEquals("true", body["stream"]!!.jsonPrimitive.content)
+        assertEquals(20_000, body["max_tokens"]!!.jsonPrimitive.content.toInt())
         assertEquals("low", body["reasoning_effort"]!!.jsonPrimitive.content)
         val messages = body["messages"]!!.jsonArray
         assertEquals("system", messages[0].jsonObject["role"]!!.jsonPrimitive.content)

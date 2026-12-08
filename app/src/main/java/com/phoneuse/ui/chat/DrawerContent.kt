@@ -46,6 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.phoneuse.chat.Conversation
+import com.phoneuse.ui.theme.KeltaMark
 import com.phoneuse.ui.theme.MonoStyle
 import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.pu
@@ -68,6 +69,7 @@ fun DrawerContent(
     /** The board's "루틴 n" tool button; [routinesOn] is how many are switched on. */
     onRoutines: (() -> Unit)? = null,
     routinesOn: Int = 0,
+    onCodeLab: (() -> Unit)? = null,
 ) {
     val c = pu
     var confirmDelete by remember { mutableStateOf<Conversation?>(null) }
@@ -80,7 +82,9 @@ fun DrawerContent(
             Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 18.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("OpenPhoneUse", Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp, color = c.text)
+            KeltaMark(size = 34.dp)
+            Spacer(Modifier.width(10.dp))
+            Text("KELTA", Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.8.sp, color = c.text)
             val pill = RoundedCornerShape(20.dp)
             Row(
                 Modifier
@@ -114,6 +118,20 @@ fun DrawerContent(
             ) {
                 Text(tr("Routines", "루틴"), Modifier.weight(1f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.text)
                 Text("$routinesOn", fontSize = 13.sp, color = c.textSub, style = com.phoneuse.ui.theme.MonoStyle)
+            }
+        }
+
+        if (onCodeLab != null) {
+            val tool = RoundedCornerShape(14.dp)
+            Row(
+                Modifier.padding(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 6.dp)
+                    .fillMaxWidth().height(48.dp).clip(tool).background(c.surface)
+                    .border(1.dp, c.line, tool).clickable(role = Role.Button, onClick = onCodeLab)
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("</>", Modifier.width(42.dp), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = c.text)
+                Text("Code Lab", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.text)
             }
         }
 

@@ -15,24 +15,31 @@ import com.phoneuse.model.ModelTurn
 import com.phoneuse.model.WebSearchCall
 import com.phoneuse.screen.CompressedScreen
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ProducerScope
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.FlowCollector
+import kotlinx.coroutines.flow.buffer
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.yield
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.intOrNull
 import java.util.Base64
 import java.util.concurrent.atomic.AtomicBoolean
+
+private const val DEFAULT_INPUT_BUDGET_CHARS = 300_000
 
 sealed interface AgentEvent {
     data object Thinking : AgentEvent
@@ -92,11 +99,14 @@ sealed interface AgentEvent {
 /** Thread-safe mailbox for mid-task user instructions. */
 class SteeringQueue {
     private val queue = ArrayList<String>()
+    private val wake = Channel<Unit>(Channel.CONFLATED)
     private var closed = false
 
     @Synchronized fun post(text: String): Boolean {
         if (closed) return false
-        return queue.add(text)
+        val added = queue.add(text)
+        if (added) wake.trySend(Unit)
+        return added
     }
 
     @Synchronized fun drain(): List<String> = queue.toList().also { queue.clear() }
@@ -108,7 +118,14 @@ class SteeringQueue {
         return true
     }
 
-    @Synchronized fun close() { closed = true }
+    @Synchronized fun close() { closed = true; wake.close() }
+
+    /** Suspends until a new instruction is queued; stale wake-ups are ignored. */
+    suspend fun awaitPending() {
+        while (!pending()) {
+            if (wake.receiveCatching().isClosed) return
+        }
+    }
 
     /** Whether an instruction is waiting (it stays queued). */
     @Synchronized fun pending(): Boolean = queue.isNotEmpty()
@@ -120,6 +137,11 @@ class SteeringQueue {
  * [appTips] returns a note of earlier successful ways to work in an app, or null; it is asked once per app, the
  * first time the run sees that app's screen, and the note is added to the input right after.
  */
+private sealed interface TurnAwaitResult {
+    data class Completed(val turn: ModelTurn?) : TurnAwaitResult
+    data object Steered : TurnAwaitResult
+}
+
 class AgentLoop(
     private val model: ModelClient,
     private val executor: ToolExecutor,
@@ -135,7 +157,7 @@ class AgentLoop(
      * Input size (characters of text and reasoning) above which older parts of the run are cut down (see
      * [compact]); about a third to half of the model's window, so a long task never reaches the limit.
      */
-    private val inputBudgetChars: Int = INPUT_BUDGET_CHARS,
+    private val inputBudgetChars: Int = DEFAULT_INPUT_BUDGET_CHARS,
     /** Jitter for retry waits (tests pass a seeded one). */
     private val random: kotlin.random.Random = kotlin.random.Random.Default,
     /** Ordinary chat omits all phone, memory and connector tool schemas from the request. */
@@ -170,13 +192,17 @@ class AgentLoop(
         attached: Boolean = images.isNotEmpty(),
         note: String? = null,
     ): Flow<AgentEvent> = flow {
+        // A flow emission completes only after the collector has handled the event. Keep this
+        // notification outside channelFlow so the first screen read cannot race ahead of the UI.
+        if (observeFirst) emit(AgentEvent.DeviceUse)
+        emitAll(channelFlow {
         val failure = try {
             if (attached) executor.markThirdParty()
             // The user's own words, which a send's user_authorized is checked against once the run read other text.
             // A message with attachments may carry file text the user did not write, so it does not count.
             if (!attached) executor.userSaid(message)
-            loop(history, message, observeFirst, images, note)
-            return@flow
+            loop(history, message, observeFirst, images, note, initialDeviceUseReported = observeFirst)
+            return@channelFlow
         } catch (e: CancellationException) {
             throw e
         } catch (e: ServiceUnavailableException) {
@@ -188,17 +214,72 @@ class AgentLoop(
         } finally {
             steering.close()
         }
-        emit(failure)
+        send(failure)
+    }.buffer(Channel.RENDEZVOUS))
+    }
+
+    private suspend fun ProducerScope<AgentEvent>.awaitTurnOrSteering(
+        input: List<InputItem>,
+        watch: ScreenWatch?,
+    ): TurnAwaitResult = coroutineScope {
+        val result = Channel<Result<TurnAwaitResult>>(capacity = 1)
+        val request = launch {
+            try {
+                val turn = withTimeout(MODEL_TURN_TIMEOUT_MS) { streamTurn(input, watch) }
+                result.send(Result.success(TurnAwaitResult.Completed(turn)))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                result.send(Result.failure(e))
+            }
+        }
+        val instruction = launch {
+            try {
+                steering.awaitPending()
+                result.send(Result.success(TurnAwaitResult.Steered))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                result.send(Result.failure(e))
+            }
+        }
+
+        try {
+            val outcome = result.receive().getOrThrow()
+            if (outcome is TurnAwaitResult.Completed) {
+                instruction.cancelAndJoin()
+                outcome
+            } else {
+                // A user instruction and a completed model response can become ready in the same scheduler turn.
+                // Give an already-returning response one dispatch opportunity before cancelling it; this preserves
+                // its text/tool results so the follow-up is appended instead of silently discarding completed work.
+                yield()
+                val completed = if (request.isCompleted) result.tryReceive().getOrNull()?.getOrThrow() else null
+                if (completed is TurnAwaitResult.Completed) {
+                    request.join()
+                    instruction.cancelAndJoin()
+                    completed
+                } else {
+                    request.cancelAndJoin()
+                    outcome
+                }
+            }
+        } finally {
+            request.cancel()
+            instruction.cancel()
+            result.close()
+        }
     }
 
     private class Fail(override val message: String, val code: String? = null) : Exception(message)
 
-    private suspend fun FlowCollector<AgentEvent>.loop(
+    private suspend fun ProducerScope<AgentEvent>.loop(
         history: List<InputItem>,
         message: String,
         observeFirst: Boolean,
         images: List<InputItem.UserImage>,
         note: String?,
+        initialDeviceUseReported: Boolean = false,
     ) {
         val input = ArrayList<InputItem>(history)
         note?.takeIf { it.isNotBlank() }?.let { input += InputItem.DeveloperText(it) }
@@ -230,7 +311,7 @@ class AgentLoop(
         val tipped = HashSet<String>()
         val actions = LinkedHashMap<String, MutableList<String>>()
         if (observeFirst) {
-            emit(AgentEvent.DeviceUse)
+            if (!initialDeviceUseReported) send(AgentEvent.DeviceUse)
             deviceUsed = true
             val observed = executor.observe()
             current = observed.screen ?: throw Fail(tr("Error: couldn't read the screen", "오류: 화면을 읽지 못했어요"))
@@ -299,17 +380,15 @@ class AgentLoop(
             addSteering(input)
             if (step >= maxSteps) throw Fail(tr("Step limit exceeded", "단계 한도 초과"))
             step++
-            emit(AgentEvent.Thinking)
+            send(AgentEvent.Thinking)
             trimToBudget()
 
             val started = System.nanoTime()
             var restarts = 0
             var turn: ModelTurn
             while (true) {
-                val next = try {
-                    withTimeout(MODEL_TURN_TIMEOUT_MS) {
-                        streamTurn(input, watch.takeIf { restarts < Speculation.MAX_RESTARTS })
-                    }
+                val awaited = try {
+                    awaitTurnOrSteering(input, watch.takeIf { restarts < Speculation.MAX_RESTARTS })
                 } catch (e: TimeoutCancellationException) {
                     // If the user sent a steering instruction while the model was stalled, discard the stuck
                     // request and continue with that instruction. Otherwise end the run with an actionable reply.
@@ -330,6 +409,14 @@ class AgentLoop(
                     overflowRetried = true
                     continue
                 }
+                if (awaited == TurnAwaitResult.Steered) {
+                    // A mid-run instruction interrupts the current model stream instead of waiting for a slow provider.
+                    send(AgentEvent.TextReset)
+                    addSteering(input)
+                    watch = null
+                    continue@taskLoop
+                }
+                val next = (awaited as TurnAwaitResult.Completed).turn
                 if (next != null) {
                     turn = next
                     break
@@ -345,7 +432,7 @@ class AgentLoop(
             // Attached photos go with the first model call only; later steps carry the model's own reading of them.
             if (step == 1) dropAttachedImages(input)
             val millis = (System.nanoTime() - started) / 1_000_000
-            turn.usage?.let { emit(AgentEvent.Usage(step, it.inputTokens, it.outputTokens, millis, it.cachedTokens)) }
+            turn.usage?.let { send(AgentEvent.Usage(step, it.inputTokens, it.outputTokens, millis, it.cachedTokens)) }
             val timing = StepTimings(
                 step, millis, turn.firstByteMs, turn.firstOutputMs, turn.usage?.inputTokens,
                 instructions.length + textSize(input), restarts = restarts,
@@ -366,7 +453,7 @@ class AgentLoop(
             }
             if (turn.citations.isNotEmpty()) {
                 executor.markThirdParty()
-                emit(AgentEvent.Sources(turn.citations))
+                send(AgentEvent.Sources(turn.citations))
             }
 
             stepStarts += input.size
@@ -377,17 +464,17 @@ class AgentLoop(
                 // The user wrote while this answer was being written: it goes on with the new instruction.
                 if (!steering.closeIfEmpty()) {
                     input += turn.reasoning
-                    emit(AgentEvent.Log(text))
+                    send(AgentEvent.Log(text))
                     input += InputItem.AssistantText(text)
                     continue
                 }
-                emit(AgentEvent.Finished(text))
+                send(AgentEvent.Finished(text))
                 return
             }
             // The model's own reasoning goes back in, so the next step remembers its plan and what it tried.
             input += turn.reasoning
             if (turn.text != null) {
-                emit(AgentEvent.Log(turn.text))
+                send(AgentEvent.Log(turn.text))
                 input += InputItem.AssistantText(turn.text)
             }
             val runs = runnable(turn.calls)
@@ -403,14 +490,14 @@ class AgentLoop(
                 }
                 if (!deviceUsed && (call.name in ToolExecutor.DEVICE_TOOLS || call.name == "delegate")) {
                     // Before the helper's first look as well: the touch blocker and the service check come first.
-                    emit(AgentEvent.DeviceUse)
+                    send(AgentEvent.DeviceUse)
                     deviceUsed = true
                 }
                 if (call.name in WORK_TOOLS) worked = true
                 // finish is reported once, by the Finished event below; a card shows itself.
                 val description = describe(call, current)
                 val tipDescription = if (Lang.korean) description else describe(call, current, korean = true)
-                if (call.name !in QUIET_TOOLS) emit(AgentEvent.Acting(description))
+                if (call.name !in QUIET_TOOLS) send(AgentEvent.Acting(description))
 
                 val screenBefore = current
                 val before = current?.packageName
@@ -438,9 +525,9 @@ class AgentLoop(
                 addOutput(InputItem.FunctionOutput(call.callId, annotate(output, step, description, result.screen)), result.screen)
                 result.screenshot?.let { addImage(input, it) }
                 result.screen?.let { current = it }
-                result.card?.let { emit(AgentEvent.Card(it)) }
-                result.remembered?.let { emit(AgentEvent.Remembered(it)) }
-                result.forgotten?.let { emit(AgentEvent.Forgot(it)) }
+                result.card?.let { send(AgentEvent.Card(it)) }
+                result.remembered?.let { send(AgentEvent.Remembered(it)) }
+                result.forgotten?.let { send(AgentEvent.Forgot(it)) }
                 if (appTips != null && call.name in TIP_ACTIONS &&
                     !result.output.startsWith("ERROR") && !result.output.startsWith("CANCELLED")
                 ) {
@@ -453,7 +540,7 @@ class AgentLoop(
                 if (appTips != null && result.finishedSummary != null && result.finishedOk && !overridden) {
                     // The app with the most actions; the later one on a tie.
                     actions.entries.toList().asReversed().maxWithOrNull(compareBy { it.value.size })
-                        ?.let { (pkg, list) -> emit(AgentEvent.DeviceTaskDone(pkg, list.toList(), result.finishedSummary)) }
+                        ?.let { (pkg, list) -> send(AgentEvent.DeviceTaskDone(pkg, list.toList(), result.finishedSummary)) }
                 }
                 if (result.finishedSummary != null) {
                     if (overridden) {
@@ -464,7 +551,7 @@ class AgentLoop(
                     // The model's stay_in_app is not taken on its word: a game it finished or a form it filled is
                     // not something the user stays to watch, so after working in an app only live media or a call keeps it.
                     val stayHonoured = result.stayInApp && (!worked || executor.playingOrInCall())
-                    emit(AgentEvent.Finished(result.finishedSummary, stayHonoured))
+                    send(AgentEvent.Finished(result.finishedSummary, stayHonoured))
                     return
                 }
             }
@@ -493,7 +580,7 @@ class AgentLoop(
     }
 
     /** Runs [call] (a delegate) on [helper], showing each helper action as a progress line. */
-    private suspend fun FlowCollector<AgentEvent>.runHelper(helper: Helper, call: InputItem.FunctionCall, step: Int): Helper.Result {
+    private suspend fun ProducerScope<AgentEvent>.runHelper(helper: Helper, call: InputItem.FunctionCall, step: Int): Helper.Result {
         val args = try {
             Json.parseToJsonElement(call.argumentsJson) as? JsonObject
         } catch (e: Exception) {
@@ -504,11 +591,11 @@ class AgentLoop(
         val doneWhen = (args["done_when"] as? JsonPrimitive)?.content
         val steps = ((args["max_steps"] as? JsonPrimitive)?.content?.toIntOrNull() ?: Helper.DEFAULT_STEPS)
             .coerceIn(1, Helper.MAX_STEPS)
-        emit(AgentEvent.Acting(tr("Quick helper: ${task.take(60)}", "빠른 도우미: ${task.take(60)}")))
+        send(AgentEvent.Acting(tr("Quick helper: ${task.take(60)}", "빠른 도우미: ${task.take(60)}")))
         return helper.run(
             task, doneWhen, steps,
-            onAction = { c, screen -> emit(AgentEvent.Acting("⚡ " + describe(c, screen))) },
-            onUsage = { u -> emit(AgentEvent.Usage(step, u.inputTokens, u.outputTokens, 0)) },
+            onAction = { c, screen -> send(AgentEvent.Acting("⚡ " + describe(c, screen))) },
+            onUsage = { u -> send(AgentEvent.Usage(step, u.inputTokens, u.outputTokens, 0)) },
             interrupted = { steering.pending() },
             random = random,
         )
@@ -558,7 +645,7 @@ class AgentLoop(
      * one the model was sent for [ScreenWatch.windowMs]; if it changes within that time, the call is cancelled and this
      * returns null (the caller shows the new screen and asks again).
      */
-    private suspend fun FlowCollector<AgentEvent>.streamTurn(input: List<InputItem>, watch: ScreenWatch?): ModelTurn? = coroutineScope {
+    private suspend fun ProducerScope<AgentEvent>.streamTurn(input: List<InputItem>, watch: ScreenWatch?): ModelTurn? = coroutineScope {
         val events = Channel<AgentEvent>(Channel.UNLIMITED)
         val streamed = AtomicBoolean(false)
         val changed = AtomicBoolean(false)
@@ -610,7 +697,7 @@ class AgentLoop(
                 watching.set(false)
             }
         }
-        for (event in events) emit(event)
+        for (event in events) send(event)
         val result = try {
             turn.await()
         } catch (e: CancellationException) {
@@ -625,7 +712,7 @@ class AgentLoop(
             if (differs(watch) == true) changed.set(true)
         }
         if (changed.get()) {
-            if (streamed.get()) emit(AgentEvent.TextReset)
+            if (streamed.get()) send(AgentEvent.TextReset)
             null
         } else {
             result
@@ -755,8 +842,6 @@ class AgentLoop(
         /** A model turn must eventually return instead of leaving the UI in Thinking forever. */
         const val MODEL_TURN_TIMEOUT_MS = 180_000L
 
-        /** Default [inputBudgetChars]. */
-        const val INPUT_BUDGET_CHARS = 300_000
 
         /** A trim goes down to this share of the budget, so the next one is many steps away. */
         const val TRIM_TARGET = 0.6

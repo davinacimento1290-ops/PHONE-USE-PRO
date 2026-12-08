@@ -3,8 +3,11 @@ package com.phoneuse.ui.settings
 import com.phoneuse.understand.UnderstandScheduler
 import com.phoneuse.understand.UnderstandText
 import com.phoneuse.i18n.tr
+import com.phoneuse.i18n.AppLanguage
+import android.app.ActivityOptions
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.graphics.Rect
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.background
@@ -45,6 +48,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.graphics.Color
+import com.phoneuse.app.AppWindowMode
 import com.phoneuse.app.ControlSpeed
 import com.phoneuse.app.FontSize
 import com.phoneuse.app.QuietHours
@@ -185,6 +189,7 @@ fun SettingsScreen(
     var permissionsOpen by rememberSaveable { mutableStateOf(false) }
     var licensesOpen by rememberSaveable { mutableStateOf(false) }
     var exporting by remember { mutableStateOf(false) }
+    var appPickerOpen by rememberSaveable { mutableStateOf(false) }
     // A shorter retention that would delete conversations at once: (days, how many) until confirmed.
     var shorten by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     val modelAuto by settings.modelAuto.collectAsState(true)
@@ -198,7 +203,9 @@ fun SettingsScreen(
     val quiet by settings.quietHours.collectAsState(QuietHours())
     val fontSize by settings.fontSize.collectAsState(FontSize.DEFAULT)
     val unfolded by settings.unfoldedLayout.collectAsState(UnfoldedLayout.SIDE_BY_SIDE)
+    val appWindowMode by settings.appWindowMode.collectAsState(AppWindowMode.NORMAL)
     val voice by settings.voiceLanguage.collectAsState(SettingsStore.DEFAULT_VOICE_LANGUAGE)
+    val appLanguage by settings.appLanguage.collectAsState(AppLanguage.SYSTEM)
     val dictationWait by settings.dictationWaitSeconds.collectAsState(SettingsStore.DEFAULT_DICTATION_WAIT_SECONDS)
     val readAloud by settings.readAloud.collectAsState(false)
     val screenContent by settings.screenContent.collectAsState(ScreenContent.ALL)
@@ -308,6 +315,22 @@ fun SettingsScreen(
                 ValueRow(tr("Control speed", "조작 속도"), label(SPEED_LABELS, speed), onClick = { choice = Choice.SPEED })
             }
 
+            Section(tr("Multitasking", "멀티태스킹"))
+            Group {
+                ValueRow(
+                    tr("App window mode", "앱 창 모드"),
+                    label(APP_WINDOW_MODE_LABELS, appWindowMode),
+                    onClick = { choice = Choice.APP_WINDOW },
+                    first = true,
+                    sub = tr("Normal, split screen or a floating window when the phone supports it", "일반, 분할 화면 또는 기기가 지원하는 플로팅 창"),
+                )
+                SubRow(
+                    tr("Open an installed app", "설치된 앱 열기"),
+                    tr("Launch an app using the selected window mode", "선택한 창 모드로 앱을 실행해요"),
+                    onClick = { appPickerOpen = true },
+                )
+            }
+
             Section(tr("Notifications and routines", "알림과 루틴"))
             Group {
                 SubRow(tr("Notification summary", "알림 요약"), tr("Sorts incoming notifications into replies, money and parcels", "받은 알림을 답장 필요 · 돈 · 택배로 묶어 봐요"), onClick = onOpenDigest, first = true)
@@ -318,7 +341,8 @@ fun SettingsScreen(
 
             Section(tr("Display and voice", "화면과 음성"))
             Group {
-                ValueRow(tr("Theme", "테마"), THEME_OPTIONS.first { it.first == theme }.second, onClick = { themeDialog = true }, first = true)
+                ValueRow(tr("App language", "앱 언어"), label(APP_LANGUAGE_LABELS, appLanguage), onClick = { choice = Choice.LANGUAGE }, first = true)
+                ValueRow(tr("Theme", "테마"), THEME_OPTIONS.first { it.first == theme }.second, onClick = { themeDialog = true })
                 ValueRow(tr("Text size", "글자 크기"), label(FONT_LABELS, fontSize), onClick = { choice = Choice.FONT })
                 ValueRow(tr("On the unfolded screen", "펼친 화면에서"), label(UNFOLDED_LABELS, unfolded), onClick = { choice = Choice.UNFOLDED })
                 ValueRow(tr("Speak by voice", "음성으로 말하기"), label(VOICE_LABELS, voice), onClick = { choice = Choice.VOICE })
@@ -448,17 +472,102 @@ fun SettingsScreen(
             ) { v -> scope.launch { settings.setQuietHours(v) } }
             Choice.FONT -> ChoiceDialog(tr("Text size", "글자 크기"), FONT_LABELS, fontSize, close) { v -> scope.launch { settings.setFontSize(v) } }
             Choice.UNFOLDED -> ChoiceDialog(tr("On the unfolded screen", "펼친 화면에서"), UNFOLDED_LABELS, unfolded, close) { v -> scope.launch { settings.setUnfoldedLayout(v) } }
+            Choice.APP_WINDOW -> ChoiceDialog(
+                tr("App window mode", "앱 창 모드"),
+                APP_WINDOW_MODE_LABELS,
+                appWindowMode,
+                close,
+                note = tr("Normal opens apps full screen. Split screen asks Android to place the app beside Phone Use. Floating window requests a smaller freeform window; Android may ignore it on devices without freeform support.", "일반 모드는 앱을 전체 화면으로 열어요. 분할 화면은 Android에 Phone Use 옆 배치를 요청해요. 플로팅 창은 작은 창을 요청하지만 기기가 지원하지 않으면 Android가 무시할 수 있어요."),
+            ) { v -> scope.launch { settings.setAppWindowMode(v) } }
             Choice.VOICE -> ChoiceDialog(tr("Speak by voice", "음성으로 말하기"), VOICE_LABELS, voice, close) { v -> scope.launch { settings.setVoiceLanguage(v) } }
             Choice.DICTATION_WAIT -> ChoiceDialog(
                 tr("Dictation wait time", "받아쓰기 대기 시간"), DICTATION_WAIT_LABELS, dictationWait, close,
                 note = tr("How long the mic waits for your first word. In the chat box and the floating panel it also waits this long through a pause.", "마이크가 첫마디를 기다리는 시간이에요. 채팅 입력창과 플로팅 패널에서는 말하다 멈췄을 때도 이만큼 기다려요."),
             ) { seconds -> scope.launch { settings.setDictationWaitSeconds(seconds) } }
+            Choice.LANGUAGE -> ChoiceDialog(tr("App language", "앱 언어"), APP_LANGUAGE_LABELS, appLanguage, close) { v -> scope.launch { settings.setAppLanguage(v) } }
             Choice.SCREEN -> ChoiceDialog(
                 tr("Screen content sent to the model", "모델에 보내는 화면 내용"), SCREEN_LABELS, screenContent, close,
                 note = tr("With ‘Text only’, no screenshots are sent, just the text and structure of the screen. Screens made only of images get harder to handle.", "‘글자만’이면 화면 캡처는 보내지 않고 화면의 글자와 구조만 보내요. 그림으로만 된 화면은 다루기 어려워져요."),
             ) { v -> scope.launch { settings.setScreenContent(v) } }
         }
     }
+
+    if (appPickerOpen) {
+        val launchableApps = remember(context) {
+            val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            context.packageManager.queryIntentActivities(launcher, 0)
+                .mapNotNull { resolved ->
+                    val activityInfo = resolved.activityInfo ?: return@mapNotNull null
+                    val packageName = activityInfo.packageName
+                    if (packageName == context.packageName) null
+                    else packageName to resolved.loadLabel(context.packageManager).toString()
+                }
+                .distinctBy { it.first }
+                .sortedBy { it.second.lowercase() }
+        }
+        AlertDialog(
+            onDismissRequest = { appPickerOpen = false },
+            containerColor = c.surface,
+            shape = RoundedCornerShape(22.dp),
+            title = { Text(tr("Open an app", "앱 열기"), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = c.text) },
+            text = {
+                if (launchableApps.isEmpty()) {
+                    Text(tr("No launchable apps were found.", "실행할 수 있는 앱을 찾지 못했어요."), color = c.textSub)
+                } else {
+                    Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState())) {
+                        launchableApps.forEach { (packageName, appLabel) ->
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .heightIn(min = 50.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable(role = Role.Button) {
+                                        appPickerOpen = false
+                                        val launchIntent = context.packageManager.getLaunchIntentForPackage(packageName)
+                                        if (launchIntent == null) {
+                                            Toast.makeText(context, tr("This app can't be opened.", "이 앱을 열 수 없어요."), Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            try {
+                                                when (appWindowMode) {
+                                                    AppWindowMode.NORMAL -> context.startActivity(launchIntent)
+                                                    AppWindowMode.SPLIT_SCREEN -> {
+                                                        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)
+                                                        context.startActivity(launchIntent)
+                                                        Toast.makeText(context, tr("Requested split screen. Android may use full screen if split screen isn't available.", "분할 화면을 요청했어요. 지원되지 않으면 전체 화면으로 열릴 수 있어요."), Toast.LENGTH_LONG).show()
+                                                    }
+                                                    AppWindowMode.FLOATING_WINDOW -> {
+                                                        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                        val metrics = context.resources.displayMetrics
+                                                        val left = (metrics.widthPixels * 0.08f).toInt()
+                                                        val top = (metrics.heightPixels * 0.08f).toInt()
+                                                        val width = (metrics.widthPixels * 0.84f).toInt()
+                                                        val height = (metrics.heightPixels * 0.62f).toInt()
+                                                        val bounds = Rect(left, top, left + width, top + height)
+                                                        val options = ActivityOptions.makeBasic().setLaunchBounds(bounds)
+                                                        context.startActivity(launchIntent, options.toBundle())
+                                                        Toast.makeText(context, tr("Requested a floating window. If your phone doesn't support freeform windows, Android may open it full screen.", "플로팅 창을 요청했어요. 휴대폰이 자유 창을 지원하지 않으면 Android가 전체 화면으로 열 수 있어요."), Toast.LENGTH_LONG).show()
+                                                    }
+                                                }
+                                            } catch (error: Exception) {
+                                                Toast.makeText(context, tr("Couldn't open this app in the selected mode.", "선택한 모드로 앱을 열지 못했어요."), Toast.LENGTH_LONG).show()
+                                            }
+                                        }
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(appLabel, Modifier.weight(1f), fontSize = 14.5.sp, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("›", fontSize = 20.sp, color = c.textSub)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { appPickerOpen = false }) { Text(tr("Close", "닫기"), color = c.text) }
+            },
+        )
+    }
+
     shorten?.let { (days, count) ->
         AlertDialog(
             onDismissRequest = { shorten = null },

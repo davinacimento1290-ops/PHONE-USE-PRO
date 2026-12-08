@@ -38,6 +38,10 @@ internal class OverlaySession(private val onStop: () -> Unit, private val onStee
     @Volatile
     private var overlayGate: OverlayUserGate? = null
 
+    /** Prevents the run completion callback from hiding a panel intentionally retained after a recoverable failure. */
+    @Volatile
+    private var retainedAfterFailure = false
+
     val active: Boolean get() = overlay != null
 
     /** Routes cards here while engaged; [RoutingUserGate] only calls it then. */
@@ -117,11 +121,20 @@ internal class OverlaySession(private val onStop: () -> Unit, private val onStee
      * Releases touches right away, leaves the last line up for [lingerMs], then hides the overlay.
      * Returns the last line shown, or null when the overlay was never engaged. Never throws.
      */
-    suspend fun release(lingerMs: Long, runJob: Job): String? {
+    suspend fun release(lingerMs: Long, runJob: Job, keepVisible: Boolean = false, onRetainedInstruction: ((String) -> Boolean)? = null): String? {
         val manager = overlay ?: return null
         val last = manager.state.value.lines.lastOrNull()
         releaseTouches()
         if (lingerMs > 0) delay(lingerMs)
+        if (keepVisible) {
+            retainedAfterFailure = true
+            withContext(Dispatchers.Main.immediate) {
+                if (onRetainedInstruction != null) manager.onSteer = onRetainedInstruction
+                manager.onStop = {}
+                manager.resumeInput()
+            }
+            return last
+        }
         withContext(Dispatchers.Main.immediate) {
             try {
                 manager.finishInput(runJob)
@@ -140,6 +153,7 @@ internal class OverlaySession(private val onStop: () -> Unit, private val onStee
 
     /** Releases without lingering; safe from any thread and safe to call twice. */
     fun releaseNow() {
+        if (retainedAfterFailure) return
         val manager = overlay ?: return
         guarded("setBlocking") { manager.setBlocking(false) }
         guarded("hide") { manager.hide() }

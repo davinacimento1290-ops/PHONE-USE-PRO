@@ -74,6 +74,8 @@ class ChatCompletionsClient(
     internal fun body(instructions: String, input: List<InputItem>, tools: List<ToolSpec>, effort: String?): String =
         buildJsonObject {
             put("model", options.model)
+            // Hard ceiling, not a target: the model may stop much earlier when the task is complete.
+            put("max_tokens", MAX_RESPONSE_TOKENS)
             put("messages", messages(instructions, input))
             if (tools.isNotEmpty()) put("tools", buildJsonArray { tools.forEach { add(it.toJson()) } })
             put("stream", true)
@@ -334,6 +336,8 @@ class ChatCompletionsClient(
     companion object {
         private val JSON_MEDIA_TYPE = "application/json".toMediaType()
         private const val ERROR_BODY_LIMIT = 500
+        /** Maximum generated response size for OpenAI-compatible chat-completions providers. */
+        internal const val MAX_RESPONSE_TOKENS = 20_000
 
         /** baseUrl|model pairs that rejected reasoning_effort; it is not sent to them again this session. */
         private val noEffort: MutableSet<String> = ConcurrentHashMap.newKeySet()

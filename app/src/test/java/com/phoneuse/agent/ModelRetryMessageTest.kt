@@ -49,4 +49,26 @@ class ModelRetryMessageTest {
             Lang.korean = before
         }
     }
+    @Test fun openRouterPromptTokenLimitIsTreatedAsContextOverflow() {
+        val e = ModelException(400, "Prompt tokens limit exceeded: 17610 > 6665", code = "invalid_request_error")
+        assertEquals(true, ModelRetry.contextOverflow(e))
+        assertEquals("대화가 너무 길어져 모델이 처리할 수 없어요. 새 대화에서 다시 시도해 주세요.", ModelRetry.message(e))
+    }
+
+    @Test fun inFlightCreditConflictIsTemporaryNotAnExhaustedCreditLimit() {
+        val e = ModelException(402, "This request would exceed your available credits given your current in-flight requests. Retry after in-flight requests settle, or add credits.", retryable = false)
+        assertEquals(true, ModelRetry.inFlightCreditConflict(e))
+        assertEquals(false, ModelRetry.usageLimit(e))
+        assertEquals(true, ModelRetry.shouldRetry(e, 0))
+        assertEquals(true, ModelRetry.shouldRetry(e, ModelRetry.IN_FLIGHT_RETRIES - 1))
+        assertEquals(false, ModelRetry.shouldRetry(e, ModelRetry.IN_FLIGHT_RETRIES))
+        assertEquals("O provedor está reservando seus créditos disponíveis para outras solicitações. O KELTA tentou novamente; aguarde as outras solicitações terminarem e tente mais uma vez.", ModelRetry.message(e))
+    }
+
+    @Test fun openRouterInsufficientCreditsIsNotReportedAsGenericRateLimit() {
+        val e = ModelException(402, "This request requires more credits, or fewer max_tokens.")
+        assertEquals(true, ModelRetry.usageLimit(e))
+        assertEquals("모델 사용 한도에 도달했어요. 한도가 초기화된 뒤 다시 시도하거나 설정에서 모델이나 로그인 방식을 바꿔 주세요.", ModelRetry.message(e))
+    }
+
 }

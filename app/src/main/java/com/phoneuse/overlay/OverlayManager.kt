@@ -221,6 +221,13 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         voiceRequest?.let { VoiceBridge.finishForRun(it, runJob) }
     }
 
+    /** Reopens the dock after a recoverable model failure so the user can correct or continue the task. */
+    fun resumeInput() = onMain {
+        if (!shown || isClosed) return@onMain
+        closing = false
+        applyState()
+    }
+
     private fun startVoice(append: (String) -> Unit) = onMain {
         if (!shown || closing || listening) return@onMain
         dropInputFocus()

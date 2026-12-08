@@ -412,7 +412,7 @@ class AgentRunner(
                 withContext(Dispatchers.IO) {
                     HistoryBuilder.build(
                         chats.messages(firstId).first(),
-                        maxChars = if (phoneToolsEnabled) 24_000 else 6_000,
+                        maxChars = if (phoneToolsEnabled) 4_000 else 6_000,
                         loadImage = budget.load(attachmentStore::loadImage),
                     )
                 }
@@ -799,9 +799,27 @@ class AgentRunner(
         _liveSearches.value = 0
         // A run from the chat that operated another app brings the chat back, showing the reply.
         val usedDevice = e.deviceUsed && !uiVisible.value
-        val shouldReturn = ReturnPolicy.shouldReturn(e.source, usedDevice, e.stayInApp, e.outcome)
+        // Keep the interactive dock over the external app after a recoverable failure; a new instruction can
+        // then be sent without reopening the whole Phone Use activity. Never retain it after Stop/service loss.
+        val keepOverlay = e.outcome == RunOutcome.FAILED && !e.cancelled && !e.serviceLost &&
+            e.deviceUsed && e.source != Source.ROUTINE
+        val shouldReturn = ReturnPolicy.shouldReturn(e.source, usedDevice, e.stayInApp, e.outcome) && !keepOverlay
         // Finish any open dictation before bringing another activity forward or reading the reply aloud.
-        val last = e.overlay.release(if (e.cancelled || shouldReturn) 0 else RESULT_LINGER_MS, runJob)
+        val retryFromOverlay: ((String) -> Boolean)? = if (keepOverlay && id != null) { instruction ->
+            // The failed run is still completing; wait for its slot to be released, then treat the panel's
+            // next message as a fresh user task rather than steering a queue that has already closed.
+            scope.launch {
+                runJob.join()
+                send(id, instruction, Source.APP)
+            }
+            true
+        } else null
+        val last = e.overlay.release(
+            if (e.cancelled || shouldReturn || keepOverlay) 0 else RESULT_LINGER_MS,
+            runJob,
+            keepVisible = keepOverlay,
+            onRetainedInstruction = retryFromOverlay,
+        )
         if (id != null && answer != null && !e.cancelled && e.source != Source.ROUTINE) {
             guarded("read aloud") {
                 if (settings.readAloud.first()) ReadAloud.speak(context, answer, settings.voiceLanguage.first().tag)

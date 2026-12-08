@@ -61,11 +61,12 @@ interface NotificationSource {
  * ([DigestGroups]). All of it is third-party text (the run is marked so by the executor).
  */
 class NotificationTool(private val source: NotificationSource, private val now: () -> ZonedDateTime = ZonedDateTime::now) {
-    suspend fun recent(hours: Int): MessagingReply {
+    suspend fun recent(hours: Int, unreadOnly: Boolean = false): MessagingReply {
         if (!source.accessEnabled()) return ACCESS_NEEDED
         val h = hours.coerceIn(1, MAX_HOURS)
-        val list = source.recent(h)
-        if (list.isEmpty()) return MessagingReply.Ok("최근 ${h}시간 동안 받은 알림이 없어요.")
+        val all = source.recent(h)
+        val list = if (unreadOnly) all.filter { it.removedAt == null } else all
+        if (list.isEmpty()) return MessagingReply.Ok(if (unreadOnly) "최근 ${h}시간 동안 읽지 않은 알림이 없어요." else "최근 ${h}시간 동안 받은 알림이 없어요.")
         val clock = now()
         val facts = source.facts(list.map { it.key })
         val groups = DigestGroups.group(list, facts, source.analysisOn())
