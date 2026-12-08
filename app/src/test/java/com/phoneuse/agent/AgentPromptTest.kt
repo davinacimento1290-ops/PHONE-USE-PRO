@@ -80,6 +80,8 @@ class AgentPromptTest {
         assertTrue(AgentPrompt.requiresAgentTools("abre o WhatsApp"))
         assertFalse(AgentPrompt.requiresAgentTools("como funciona a lanterna do celular?"))
         assertTrue(AgentPrompt.requiresAgentTools("lembra do meu aniversário"))
+        assertTrue(AgentPrompt.requiresAgentTools("Summarize my unread notifications"))
+        assertTrue(AgentPrompt.requiresAgentTools("resuma minhas notificações não lidas"))
 
         val compact = AgentPrompt.build(
             Personalization(),
